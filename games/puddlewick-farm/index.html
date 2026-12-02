@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Puddlewick Farm · Family Game Night</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌻</text></svg>">
+  <link rel="stylesheet" href="../../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- ============ SETUP ============ -->
+  <section id="setup" class="screen">
+    <div class="setup-card">
+      <a href="../../" class="back-link">← All games</a>
+      <div class="setup-title">
+        <div class="hero">🌻<span class="hero-pet">🐕</span></div>
+        <h1>Puddlewick Farm</h1>
+        <p>Grow crops, make friends, explore the Glitter Caves and light up the town together!</p>
+        <div class="feature-row">
+          <span>🌱 40+ crops & goodies</span><span>🐔 Animals & pets</span><span>🎣 Fishing</span><span>⛏️ 30 cave floors</span><span>💞 6 villagers</span><span>🎉 Festivals</span><span>🌐 Online</span>
+        </div>
+      </div>
+
+      <div id="farmBox">
+        <h3>🏡 Pick a farm</h3>
+        <div id="slots" class="slots"></div>
+        <div class="slot-tools">
+          <label class="btn small gray file-btn">📂 Import a save file<input type="file" id="importFile" accept=".json,application/json" hidden></label>
+          <span class="lobby-hint">Saves live in this browser. Export one to move a farm to another computer.</span>
+        </div>
+        <div id="newFarm" class="new-farm">
+          <h3>🌱 A brand-new farm</h3>
+          <div class="nf-row">
+            <label>Farm name <input type="text" id="farmName" maxlength="18" value="Sunny Farm"></label>
+            <label>Pet's name <input type="text" id="petName" maxlength="14" value="Biscuit"></label>
+          </div>
+          <div class="nf-row"><span class="nf-label">Your pet</span><div id="petPick" class="choices"></div></div>
+        </div>
+        <div class="nf-row"><span class="nf-label">How long is a day?</span><div id="dayPick" class="choices"></div></div>
+      </div>
+
+      <h3>👨‍👩‍👧‍👦 Who's farming?</h3>
+      <div id="lobby"></div>
+
+      <details class="how">
+        <summary>📜 How to play</summary>
+        <ul>
+          <li>🧰 Your <b>toolbelt</b> (first hotbar slot) picks the right tool by itself: dig grass, water soil, chop trees, break rocks, cut weeds, fish in water. Just face something and press <b>USE</b>.</li>
+          <li>🌱 Pick seeds in your hotbar (<b>CYCLE</b> key), then USE on dug soil. Water every day (rain does it for you). When a crop shows a big picture, USE to pick it!</li>
+          <li>📦 Hold a crop and press <b>TALK</b> at the shipping bin next to the house. Money arrives overnight in the <b>family wallet</b>.</li>
+          <li>💬 <b>TALK</b> next to villagers, pets, animals, shops, the quest board and your house. TALK with nothing around opens your 🎒 backpack (crafting, quests, friends, calendar).</li>
+          <li>🎣 Fishing: face water and USE. When <b>!</b> pops up press USE, then tap USE whenever the fish is in the green.</li>
+          <li>😴 When everyone goes to bed (TALK at the house), the day ends. At 2am everybody is carried home. Nothing bad ever happens!</li>
+          <li>🤝 Teamwork: harvesting or mining near each other gives bonuses, and shipping together gives a family bonus.</li>
+          <li>⌨️ Keys: <b>WASD</b> + E use / Q talk / R next item · <b>Arrows</b> + / use / . talk / , next · <b>IJKL</b> + U / O / P · <b>Numpad</b> 8456 + 0 / 7 / 9 · Gamepads: stick, A use, B talk, X/Y/bumpers items · <kbd>Esc</kbd> pause & save.</li>
+          <li>🖱️ Alone at a computer? Click to use, right-click to talk, mouse wheel or 1-0 to pick items, <kbd>Tab</kbd> for the backpack.</li>
+        </ul>
+      </details>
+    </div>
+  </section>
+
+  <!-- ============ GAME ============ -->
+  <section id="game" class="screen" hidden>
+    <canvas id="cv"></canvas>
+    <div id="vps"></div>
+    <div id="hudTop" class="hud-top"></div>
+    <div id="tracker" class="tracker"></div>
+    <div id="netChip" class="net-chip" hidden></div>
+    <button id="pauseBtn" class="pause-btn" title="Pause & save (Esc)">⏸</button>
+  </section>
+
+  <div id="summary" class="overlay summary" hidden></div>
+
+  <div id="pause" class="overlay" hidden>
+    <div class="sum-card pause-card">
+      <h1>⏸ Paused</h1>
+      <p id="pauseWho" class="sum-sub"></p>
+      <div class="pause-btns">
+        <button class="btn big green" id="resumeBtn">▶ Keep farming</button>
+        <button class="btn blue" id="saveBtn">💾 Save now</button>
+        <button class="btn blue" id="exportBtn">⬇ Export save file</button>
+        <button class="btn gray" id="quitBtn">🏠 Save & quit</button>
+      </div>
+      <p id="pauseMsg" class="sum-saved"></p>
+    </div>
+  </div>
+
+  <div id="waiting" class="overlay" hidden>
+    <div class="sum-card"><h1 id="waitTitle">⏳ Walking to the farm…</h1><p id="waitText" class="sum-sub">Waiting for the host to send the farm.</p>
+      <a class="btn gray" href="./">← Back</a></div>
+  </div>
+
+  <script src="../../shared/fx.js"></script>
+  <script src="../../shared/family.js"></script>
+  <script src="../../shared/net.js"></script>
+  <!-- content (safe to edit) -->
+  <script src="data-config.js"></script>
+  <script src="data-items.js"></script>
+  <script src="data-world.js"></script>
+  <script src="data-villagers.js"></script>
+  <script src="data-events.js"></script>
+  <!-- game code -->
+  <script src="engine.js"></script>
+  <script src="engine-actions.js"></script>
+  <script src="engine-world.js"></script>
+  <script src="sprites.js"></script>
+  <script src="render.js"></script>
+  <script src="sync.js"></script>
+  <script src="save.js"></script>
+  <script src="ui.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

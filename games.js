@@ -42,4 +42,14 @@ window.GAMES = [
     tags: ['Co-op shooter', 'Same keyboard', 'Online', '5 stages'],
     color: '#a66bff',
   },
+  {
+    id: 'puddlewick-farm',
+    title: 'Puddlewick Farm',
+    emoji: '🌻',
+    path: 'games/puddlewick-farm/',
+    description: 'A cozy farm you grow together, day after day! Plant crops, raise animals, fish, explore the Glitter Caves, make friends in town and light the lanterns. Your farm is saved.',
+    players: '1–4',
+    tags: ['Co-op farming', 'Same keyboard', 'Online', 'Saves', 'Weeks of play'],
+    color: '#5fbf4f',
+  },
 ];
