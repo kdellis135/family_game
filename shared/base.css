@@ -15,6 +15,9 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
+/* Text scales up with the screen so instructions stay easy to read from the couch:
+   16px on small laptops, about 21px on a 1080p monitor. Everything sized in rem follows. */
+html { font-size: clamp(16px, 0.5vw + 11px, 22px); }
 body {
   font-family: var(--font);
   color: var(--ink);
@@ -138,7 +141,7 @@ body {
   box-shadow: var(--shadow); margin-left: .3em; color: #2f8ef0; display: inline-block;
 }
 .lobby-hint { color: var(--ink-soft); }
-.lobby-link { width: min(380px, 70%); font: 500 .9rem var(--font); padding: .4em; border-radius: 8px; border: 2px solid #e3e8f2; }
+.lobby-link { width: min(26rem, 70%); font: 500 .9rem var(--font); padding: .4em; border-radius: 8px; border: 2px solid #e3e8f2; }
 .lobby-list { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .lobby-chip {
   display: flex; align-items: center; gap: 8px; background: #fff; border: 3px solid; border-radius: 999px;

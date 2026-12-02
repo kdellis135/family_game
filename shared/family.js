@@ -28,6 +28,27 @@
   function savePlayers(players) { localStorage.setItem(KEY, JSON.stringify(players)); }
   function activePlayers() { return loadPlayers().filter(p => p.active); }
 
+  // Online lobbies switch everyone but one player to "sitting out" on this computer.
+  // These remember and restore the shared-computer picks around that.
+  const SAVED_KEY = 'familyGame.localActive.v1';
+  function soloForOnline() {
+    if (localStorage.getItem(SAVED_KEY)) return;
+    const ps = loadPlayers();
+    localStorage.setItem(SAVED_KEY, JSON.stringify(ps.map(p => p.active)));
+    const first = Math.max(0, ps.findIndex(p => p.active));
+    ps.forEach((p, i) => { p.active = i === first; });
+    savePlayers(ps);
+  }
+  function restoreLocal() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(SAVED_KEY)); } catch (e) { /* ignore */ }
+    localStorage.removeItem(SAVED_KEY);
+    const ps = loadPlayers();
+    if (!Array.isArray(saved) || saved.length !== ps.length) return;
+    ps.forEach((p, i) => { p.active = !!saved[i]; });
+    savePlayers(ps);
+  }
+
   function lighten(hex, amt) {
     const n = parseInt(hex.slice(1), 16);
     let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
@@ -113,5 +134,5 @@
     return { refresh: () => { players = loadPlayers(); render(); } };
   }
 
-  window.Family = { AVATARS, COLORS, loadPlayers, savePlayers, activePlayers, mountRosterEditor, lighten };
+  window.Family = { AVATARS, COLORS, loadPlayers, savePlayers, activePlayers, soloForOnline, restoreLocal, mountRosterEditor, lighten };
 })();

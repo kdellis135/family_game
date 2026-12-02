@@ -137,6 +137,14 @@
     let lastList = [];           // client: list shown from host
     const unsubs = [];
 
+    // Online play usually means one person per computer, so Host/Join start with
+    // only the first player "Playing" here (the others sit out, but can still be
+    // switched on for a shared computer). The local "who's playing" picks are
+    // remembered and put back when you return to "This computer".
+    function applyModeRoster(m) {
+      if (m === 'local') Family.restoreLocal(); else Family.soloForOnline();
+    }
+
     el.innerHTML = `
       <div class="lobby-tabs">
         <button data-mode="local">🖥️ This computer</button>
@@ -203,6 +211,7 @@
 
     function render() {
       el.querySelectorAll('.lobby-tabs button').forEach(b => b.classList.toggle('sel', b.dataset.mode === mode));
+      applyModeRoster(mode);
       if (opts.onModeChange) opts.onModeChange(mode);
 
       if (mode === 'local') {
@@ -220,6 +229,7 @@
 
       else if (mode === 'host') {
         panel.innerHTML = rosterBlock('Who is playing on <u>this</u> computer?') + `
+          <p class="lobby-hint">Others sit out here. They play from their own computers. Sharing this computer? Switch them back on.</p>
           <div class="lobby-room"><button class="btn big blue" data-create>🌐 Create a room</button></div>`;
         const refresh = () => {
           if (Net.role !== 'host') return;
@@ -273,6 +283,7 @@
       else if (mode === 'join') {
         const pre = (params.get('join') || '').toUpperCase();
         panel.innerHTML = rosterBlock('Who is playing on <u>this</u> computer?') + `
+          <p class="lobby-hint">Others sit out here. They play from their own computers. Sharing this computer? Switch them back on.</p>
           <div class="lobby-room">
             <div class="join-row">
               <input class="code-input" maxlength="5" placeholder="CODE" value="${esc(pre)}">
