@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Island of Wonders · Family Game Night</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏝️</text></svg>">
+  <link rel="stylesheet" href="../../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="sea"><div class="wave w1"></div><div class="wave w2"></div></div>
+
+  <!-- ============ SETUP ============ -->
+  <section id="setup" class="screen">
+    <div class="setup-card">
+      <a href="../../" class="back-link">← All games</a>
+      <div class="setup-title">
+        <div class="island-emoji">🏝️</div>
+        <h1>Island of Wonders</h1>
+        <p>Explore a magical island, collect dreamy places and build Wonders together!</p>
+      </div>
+
+      <h3>Who's playing? <small>(2–4 players)</small></h3>
+      <div id="roster"></div>
+
+      <h3>How long?</h3>
+      <div id="lengths" class="lengths"></div>
+
+      <details class="how">
+        <summary>📜 How to play</summary>
+        <ul>
+          <li>🎲 <b>Roll</b> the dice (press <kbd>Space</kbd> or click) and hop around the island.</li>
+          <li>🏷️ Land on a free place? <b>Buy it!</b> When friends visit, they leave you a visit fee.</li>
+          <li>🎨 Own <b>both places of a color</b>? Click them on your turn to upgrade: 🏠 → 🏡 → 🏰.</li>
+          <li>🛠️ <b>Wonder Workshops</b>: donate coins for the whole team. The bank doubles it, and when a Wonder is finished <b>everyone</b> gets a reward!</li>
+          <li>🎯 <b>Family Challenges</b> are real-life mini games and quizzes. Help each other!</li>
+          <li>🧚 Out of coins? The Island Fairy always helps. Nobody is ever out!</li>
+          <li>🏆 After the last round, everyone gets an award, and whoever has the most treasure is crowned Treasure Champion.</li>
+        </ul>
+      </details>
+
+      <div class="setup-actions">
+        <button id="continueBtn" class="btn big blue" hidden>▶ Continue saved game</button>
+        <button id="startBtn" class="btn big green">🏝️ Start Adventure!</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ GAME ============ -->
+  <section id="game" class="screen" hidden>
+    <aside id="sidebar">
+      <div class="side-top">
+        <a class="btn small gray" href="../../">← Games</a>
+        <button id="quitBtn" class="btn small gray" title="Finish the game now and see the awards">🏁 Finish now</button>
+      </div>
+      <div id="players"></div>
+    </aside>
+
+    <main id="boardWrap">
+      <div id="board">
+        <div id="center">
+          <div class="c-head">
+            <div class="logo">🏝️ Island of Wonders</div>
+            <div class="round" id="roundInfo"></div>
+          </div>
+
+          <div id="turnInfo" class="turn-info"></div>
+
+          <div class="dice-zone">
+            <div class="dice"><div class="die" id="die1"></div><div class="die" id="die2"></div></div>
+            <div class="actions">
+              <button id="rollBtn" class="btn big">🎲 Roll <kbd>Space</kbd></button>
+              <button id="endBtn" class="btn big blue">Next player ➜ <kbd>Space</kbd></button>
+            </div>
+          </div>
+
+          <div class="c-boxes">
+            <div class="wonder-box" id="wonderBox"></div>
+            <div class="pot-box" id="potBox"></div>
+          </div>
+
+          <ul id="log"></ul>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <!-- ============ RESULTS ============ -->
+  <section id="results" class="screen" hidden>
+    <div class="results-card">
+      <h1>🎊 Adventure Complete! 🎊</h1>
+      <p id="teamSummary" class="team-summary"></p>
+      <div id="resultList" class="result-list"></div>
+      <div class="setup-actions">
+        <button id="againBtn" class="btn big green">🔁 Play again</button>
+        <a class="btn big blue" href="../../">🎮 All games</a>
+      </div>
+    </div>
+  </section>
+
+  <div id="modal" class="modal" hidden><div id="modalCard" class="modal-card"></div></div>
+  <div id="banner"></div>
+
+  <script src="../../shared/fx.js"></script>
+  <script src="../../shared/family.js"></script>
+  <script src="board-data.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

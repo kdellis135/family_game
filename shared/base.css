@@ -1,0 +1,123 @@
+/* Shared styles for every Family Game Night page */
+@import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap');
+
+:root {
+  --font: 'Fredoka', 'Segoe UI Rounded', 'Segoe UI', system-ui, sans-serif;
+  --ink: #23304a;
+  --ink-soft: #5b6888;
+  --card: #ffffff;
+  --accent: #ff7a59;
+  --accent-2: #3fa7ff;
+  --good: #2ecc71;
+  --radius: 18px;
+  --shadow: 0 10px 30px rgba(20, 30, 60, .18);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: var(--font);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+[hidden] { display: none !important; }
+
+/* ---------- Buttons ---------- */
+.btn {
+  font: 600 1rem var(--font);
+  border: none;
+  border-radius: 14px;
+  padding: .7em 1.3em;
+  cursor: pointer;
+  color: #fff;
+  background: linear-gradient(180deg, #ff9a6b, #ff6a4d);
+  box-shadow: 0 4px 0 #d84d33, 0 8px 16px rgba(0,0,0,.15);
+  transition: transform .08s, box-shadow .08s, filter .15s;
+  user-select: none;
+}
+.btn:hover { filter: brightness(1.07); }
+.btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #d84d33, 0 4px 8px rgba(0,0,0,.15); }
+.btn:disabled { filter: grayscale(.8) opacity(.55); cursor: not-allowed; transform: none; }
+.btn.blue  { background: linear-gradient(180deg, #6cc0ff, #2f8ef0); box-shadow: 0 4px 0 #1f6fc2, 0 8px 16px rgba(0,0,0,.15); }
+.btn.green { background: linear-gradient(180deg, #5fe39a, #22b866); box-shadow: 0 4px 0 #17904f, 0 8px 16px rgba(0,0,0,.15); }
+.btn.gray  { background: linear-gradient(180deg, #b6c0d6, #8c97b0); box-shadow: 0 4px 0 #6d7891, 0 8px 16px rgba(0,0,0,.12); }
+.btn.purple{ background: linear-gradient(180deg, #b98bff, #8a52f5); box-shadow: 0 4px 0 #6a37c9, 0 8px 16px rgba(0,0,0,.15); }
+.btn.big { font-size: 1.35rem; padding: .7em 1.6em; border-radius: 18px; }
+.btn.small { font-size: .85rem; padding: .45em .9em; border-radius: 10px; }
+.btn kbd {
+  font: 600 .7em var(--font);
+  background: rgba(255,255,255,.28);
+  border-radius: 6px;
+  padding: .1em .45em;
+  margin-left: .5em;
+  vertical-align: middle;
+}
+
+/* ---------- Roster editor (shared/family.js) ---------- */
+.roster { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+.roster-card {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 14px;
+  box-shadow: var(--shadow);
+  border: 4px solid transparent;
+  position: relative;
+  transition: opacity .2s, transform .2s;
+}
+.roster-card.off { opacity: .45; transform: scale(.97); }
+.roster-card .avatar-btn {
+  font-size: 2.6rem;
+  width: 72px; height: 72px;
+  border-radius: 50%;
+  border: none;
+  cursor: pointer;
+  display: block;
+  margin: 0 auto 8px;
+  box-shadow: inset 0 -5px 0 rgba(0,0,0,.12);
+}
+.roster-card input[type=text] {
+  width: 100%;
+  font: 600 1.05rem var(--font);
+  text-align: center;
+  border: 2px solid #e3e8f2;
+  border-radius: 10px;
+  padding: .35em;
+  color: var(--ink);
+}
+.roster-card input[type=text]:focus { outline: none; border-color: var(--accent-2); }
+.roster-card .swatches { display: flex; gap: 5px; justify-content: center; margin-top: 8px; flex-wrap: wrap; }
+.roster-card .swatch {
+  width: 20px; height: 20px; border-radius: 50%; cursor: pointer; border: 3px solid #fff;
+  box-shadow: 0 0 0 1px #d0d6e4;
+}
+.roster-card .swatch.sel { box-shadow: 0 0 0 2px var(--ink); }
+.roster-card .toggle {
+  position: absolute; top: 8px; right: 8px;
+  font: 600 .72rem var(--font);
+  border: none; border-radius: 999px; padding: .3em .7em; cursor: pointer;
+  background: #e8fbef; color: #17904f;
+}
+.roster-card.off .toggle { background: #eef1f6; color: #7c879e; }
+.avatar-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+  position: absolute; z-index: 20; top: 90px; left: 10px; right: 10px;
+  background: #fff; border-radius: 14px; padding: 8px; box-shadow: var(--shadow);
+}
+.avatar-grid button { font-size: 1.6rem; background: none; border: none; cursor: pointer; border-radius: 10px; padding: 4px; }
+.avatar-grid button:hover { background: #f1f4fa; }
+
+/* ---------- Toast ---------- */
+.fx-toast-wrap { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 9999; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+.fx-toast {
+  background: rgba(35, 48, 74, .92); color: #fff; padding: .6em 1.2em; border-radius: 999px;
+  font-weight: 600; box-shadow: var(--shadow);
+  animation: toastIn .3s ease-out, toastOut .4s ease-in 2.4s forwards;
+}
+@keyframes toastIn { from { opacity: 0; transform: translateY(-12px) scale(.9); } }
+@keyframes toastOut { to { opacity: 0; transform: translateY(-12px); } }
+
+.fx-mute {
+  position: fixed; bottom: 14px; right: 14px; z-index: 50;
+  width: 46px; height: 46px; border-radius: 50%; border: none; cursor: pointer;
+  background: rgba(255,255,255,.85); font-size: 1.3rem; box-shadow: var(--shadow);
+}
