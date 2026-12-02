@@ -22,6 +22,7 @@
  *  Copy a line in `enemies` and give it a new id (the word before the colon).
  *    look    how it is drawn: 'cloud' 'bug' 'robot' 'plane' 'saucer' 'ship'
  *            'bird' 'sub' 'gumdrop' 'jelly' 'lolli' 'rock' 'balloon' 'alien'
+ *            'blob' 'bee' 'rocket' 'turret' 'blimp'
  *            or 'emoji' together with  emoji: '🦆'
  *    color   main colour.   size  drawing scale (1 = normal).   r  hit radius
  *    hp      how many hits it takes.   score / coins  reward when popped
@@ -35,6 +36,11 @@
  *            'bounce'    bounces between the walls while drifting down
  *            'drift'     slow tumble down (good for space rocks)
  *            'follow'    slowly follows the nearest player left/right
+ *            'orbit'     flies in circles (radius, spin) while drifting down. Use form: 'ring' in the wave
+ *            'rocket'    flies to holdY, shows a red warning lane for `warn` seconds, then zooms
+ *                        straight down at `dive` speed (step aside!)
+ *    split   (optional) { enemy, count }  pops into smaller enemies
+ *    aim: true  the whole sprite turns to face the nearest player (turrets)
  *    shoot   (optional) { type, every, speed, count, spread, kind }
  *            type: 'aimed' (at the nearest player), 'down', 'ring', 'fan'
  *            every: seconds between shots.  kind: bullet look ('orb' 'drop' 'bolt' 'candy' 'star' 'big' 'bubble')
@@ -57,14 +63,20 @@
  *             'random'  random places, one every `gap` seconds
  *             'sides'   from the left and right edges in turn (good with move: 'swoop')
  *             'pair'    two mirrored columns at x and 1 - x
+ *             'ring'    a circle of `count` enemies around x (use with move: 'orbit')
  *       You can override any enemy setting in the wave, e.g. speed: 160 or hp: 3.
+ *       Build a stage up gently: easy enemies first, harder ones later, a mini-boss
+ *       (an enemy with mini: true) in the middle, and the boss at the end.
  *  5. Add `events` for surprises in the middle of the stage:
+ *       { at: 1,  event: 'wave', text: '🌤️ Wave 1: Warm-up!' }  banner + a tick on the progress bar
  *       { at: 30, event: 'banner', text: '🎈 Gift balloons!' }
  *       { at: 31, event: 'gift', kind: 'spread', x: 0.3 }   a balloon carrying a power-up
  *       { at: 50, event: 'coinRain', count: 30 }
  *       { at: 60, event: 'lightning', count: 6, every: 1.2 } warned lightning strikes
  *       { at: 70, event: 'warp', duration: 6 }               background zooms by
- *  6. `bossAt` is when the boss arrives (seconds). Save, reload: done!
+ *  6. `bossAt` is when the boss arrives (seconds). Five seconds before, everyone sees
+ *     "Boss incoming!" and a gift balloon floats in (`bossGift` picks its power-up,
+ *     leave it out for a surprise). Save, reload: done!
  *
  * ====================================================================
  *  ➕ HOW TO ADD A BOSS
@@ -273,6 +285,19 @@ window.SKY_DATA = {
                shoot: { type: 'ring', every: 2.4, count: 9, speed: 125, kind: 'star' }, drop: 0.06 },
     mothership: { name: 'Mother Saucer', look: 'saucer', color: '#9a7bff', size: 2.6, r: 54, hp: 140, score: 500, coins: 25, move: 'hover', speed: 55,
                holdY: 0.2, holdT: 17, mini: true, drop: 1, shoot: { type: 'ring', every: 1.3, count: 16, speed: 120, kind: 'star' } },
+
+    // --- new friends (used in several stages; waves can recolour them)
+    blob:    { name: 'Wobble Blob', look: 'blob', color: '#7ee0a8', r: 18, hp: 3, score: 20, coins: 1, move: 'straight', speed: 70,
+               split: { enemy: 'blobby', count: 2 }, drop: 0.03 },
+    blobby:  { name: 'Mini Blob', look: 'blob', color: '#7ee0a8', size: 0.6, r: 11, hp: 1, score: 5, coins: 1, move: 'bounce', speed: 110, drop: 0.01 },
+    bee:     { name: 'Buzzy Bee', look: 'bee', color: '#ffd23f', r: 14, hp: 1, score: 10, coins: 1, move: 'orbit', speed: 55, radius: 70, spin: 1.6, drop: 0.02 },
+    rocket:  { name: 'Rocket Pop', look: 'rocket', color: '#ff5d73', r: 14, hp: 2, score: 25, coins: 2, move: 'rocket', speed: 160,
+               holdY: 0.14, warn: 1.6, dive: 440, drop: 0.04 },
+    turret:  { name: 'Turret Tot', look: 'turret', color: '#9aa6b8', r: 18, hp: 6, score: 30, coins: 2, move: 'hover', speed: 90, holdY: 0.2, holdT: 5,
+               aim: true, shoot: { type: 'aimed', every: 2.3, speed: 150 }, drop: 0.06 },
+    blimp:   { name: 'Bloop Blimp', look: 'blimp', color: '#b98bff', size: 2, r: 38, hp: 55, score: 250, coins: 12, move: 'hover', speed: 50,
+               holdY: 0.18, holdT: 11, mini: true, drop: 1, split: { enemy: 'bee', count: 6 },
+               shoot: { type: 'fan', every: 2.2, count: 5, spread: 0.8, speed: 125, kind: 'bubble' } },
   },
 
   // ---------------------------------------------------------------
@@ -379,7 +404,7 @@ window.SKY_DATA = {
   stages: [
     {
       id: 'sunny', name: 'Sunny Skies', emoji: '☀️', blurb: 'Fluffy clouds, a warm sun and some very grumpy puffs.',
-      boss: 'cumulus', bossAt: 92,
+      boss: 'cumulus', bossAt: 92, bossGift: 'shield',
       theme: {
         sky: ['#6cc8ff', '#bfe9ff'], ink: '#1f5f8f',
         layers: [
@@ -392,38 +417,46 @@ window.SKY_DATA = {
         weather: null, sun: true,
       },
       waves: [
+        // wave 1: warm-up (nothing shoots)
         { at: 1,  enemy: 'buzz', count: 5, form: 'column', x: 0.3, gap: 0.45 },
         { at: 4,  enemy: 'buzz', count: 5, form: 'column', x: 0.7, gap: 0.45 },
         { at: 8,  enemy: 'puff', count: 4, form: 'line', x: 0.5, w: 0.7 },
-        { at: 12, enemy: 'swoopy', count: 4, form: 'sides', y: 0.12, gap: 0.6 },
-        { at: 16, enemy: 'bolt', count: 2, form: 'line', x: 0.5, w: 0.5 },
-        { at: 19, enemy: 'buzz', count: 7, form: 'v', x: 0.5 },
-        { at: 24, enemy: 'puff', count: 6, form: 'random', gap: 0.5 },
-        { at: 28, enemy: 'swoopy', count: 6, form: 'sides', y: 0.18, gap: 0.5 },
-        { at: 36, enemy: 'balloon', count: 1, form: 'column', x: 0.25 },
+        // wave 2: wobbly blobs pop into little blobs
+        { at: 13, enemy: 'blob', count: 3, form: 'line', x: 0.5, w: 0.6 },
+        { at: 17, enemy: 'swoopy', count: 4, form: 'sides', y: 0.12, gap: 0.6 },
+        { at: 21, enemy: 'blob', count: 4, form: 'random', gap: 0.8 },
+        // wave 3: a ring of bees
+        { at: 26, enemy: 'bee', count: 6, form: 'ring', x: 0.5 },
+        { at: 30, enemy: 'bolt', count: 2, form: 'line', x: 0.5, w: 0.5 },
         { at: 36, enemy: 'buzz', count: 6, form: 'pair', x: 0.15, gap: 0.5 },
+        // mini-boss
         { at: 42, enemy: 'bigpuff', count: 1, form: 'column', x: 0.5 },
-        { at: 46, enemy: 'buzz', count: 4, form: 'column', x: 0.15, gap: 0.6 },
-        { at: 50, enemy: 'buzz', count: 4, form: 'column', x: 0.85, gap: 0.6 },
-        { at: 58, enemy: 'bolt', count: 3, form: 'line', x: 0.5, w: 0.7 },
-        { at: 63, enemy: 'puff', count: 8, form: 'v', x: 0.5 },
-        { at: 68, enemy: 'swoopy', count: 8, form: 'sides', y: 0.1, gap: 0.4 },
-        { at: 74, enemy: 'buzz', count: 10, form: 'random', gap: 0.3 },
-        { at: 79, enemy: 'bolt', count: 2, form: 'line', x: 0.5, w: 0.6 },
-        { at: 80, enemy: 'puff', count: 5, form: 'line', x: 0.5, w: 0.9 },
+        { at: 47, enemy: 'buzz', count: 4, form: 'column', x: 0.15, gap: 0.6 },
+        { at: 51, enemy: 'buzz', count: 4, form: 'column', x: 0.85, gap: 0.6 },
+        // wave 4: a bit of everything
+        { at: 58, enemy: 'bee', count: 6, form: 'ring', x: 0.3 },
+        { at: 61, enemy: 'bee', count: 6, form: 'ring', x: 0.7, spin: -1.6 },
+        { at: 65, enemy: 'blob', count: 5, form: 'v', x: 0.5 },
+        { at: 69, enemy: 'swoopy', count: 6, form: 'sides', y: 0.1, gap: 0.45 },
+        // wave 5: last push
+        { at: 75, enemy: 'bolt', count: 2, form: 'line', x: 0.5, w: 0.6 },
+        { at: 76, enemy: 'buzz', count: 8, form: 'random', gap: 0.35 },
+        { at: 81, enemy: 'puff', count: 5, form: 'line', x: 0.5, w: 0.9 },
       ],
       events: [
-        { at: 33, event: 'banner', text: '🎈 Gift balloons!' },
-        { at: 34, event: 'gift', kind: 'spread', x: 0.75 },
-        { at: 38, event: 'gift', kind: 'shield', x: 0.5 },
+        { at: 1,  event: 'wave', text: '🌤️ Wave 1: Warm-up!' },
+        { at: 12, event: 'wave', text: '🟢 Wave 2: Wobble Blobs!' },
+        { at: 25, event: 'wave', text: '🐝 Wave 3: Bee ring!' },
+        { at: 33, event: 'gift', kind: 'spread', x: 0.75 },
         { at: 41, event: 'banner', text: '☁️ Mama Puff is here!' },
-        { at: 70, event: 'coinRain', count: 25 },
-        { at: 72, event: 'banner', text: '🪙 Coin shower!' },
+        { at: 56, event: 'wave', text: '🎡 Wave 4: Spin and wobble!' },
+        { at: 66, event: 'coinRain', count: 25 },
+        { at: 74, event: 'wave', text: '⭐ Wave 5: Last push!' },
       ],
     },
     {
       id: 'storm', name: 'Thunder Alley', emoji: '⛈️', blurb: 'Rain, wind and zappy lightning. Watch the warning lanes!',
-      boss: 'zap', bossAt: 96,
+      boss: 'zap', bossAt: 96, bossGift: 'power',
       theme: {
         sky: ['#3b3f6b', '#6f6a9a'], ink: '#ffe066',
         layers: [
@@ -434,34 +467,44 @@ window.SKY_DATA = {
         weather: 'rain', lightning: true,
       },
       waves: [
+        // wave 1: zappy bugs
         { at: 1,  enemy: 'sparky', count: 4, form: 'line', x: 0.5, w: 0.7 },
         { at: 5,  enemy: 'thunder', count: 2, form: 'line', x: 0.5, w: 0.6 },
         { at: 9,  enemy: 'buzz', count: 6, form: 'pair', x: 0.2, gap: 0.45, color: '#9be7ff' },
-        { at: 14, enemy: 'zipbot', count: 3, form: 'column', x: 0.5, gap: 0.9 },
-        { at: 19, enemy: 'sparky', count: 6, form: 'random', gap: 0.5 },
-        { at: 24, enemy: 'thunder', count: 3, form: 'line', x: 0.5, w: 0.8 },
-        { at: 30, enemy: 'zipbot', count: 4, form: 'pair', x: 0.25, gap: 1.0 },
+        // wave 2: rockets, one at a time
+        { at: 15, enemy: 'rocket', count: 3, form: 'column', x: 0.3, gap: 3.5 },
+        { at: 17, enemy: 'blob', count: 3, form: 'line', x: 0.5, w: 0.6, color: '#9be7ff' },
+        { at: 22, enemy: 'zipbot', count: 3, form: 'column', x: 0.75, gap: 0.9 },
+        { at: 27, enemy: 'bee', count: 6, form: 'ring', x: 0.5, color: '#ffe066' },
+        // mini-boss + lightning
         { at: 44, enemy: 'stormcell', count: 1, form: 'column', x: 0.5 },
         { at: 48, enemy: 'sparky', count: 4, form: 'line', x: 0.5, w: 0.8 },
-        { at: 56, enemy: 'buzz', count: 8, form: 'v', x: 0.5, color: '#9be7ff' },
-        { at: 62, enemy: 'thunder', count: 2, form: 'line', x: 0.5, w: 0.5 },
-        { at: 66, enemy: 'zipbot', count: 3, form: 'line', x: 0.5, w: 0.7 },
-        { at: 74, enemy: 'sparky', count: 8, form: 'random', gap: 0.35 },
-        { at: 80, enemy: 'thunder', count: 3, form: 'line', x: 0.5, w: 0.8 },
-        { at: 84, enemy: 'swoopy', count: 6, form: 'sides', y: 0.15, gap: 0.45, color: '#ffe066' },
+        // wave 3: turrets that watch you
+        { at: 58, enemy: 'turret', count: 2, form: 'line', x: 0.5, w: 0.6, color: '#ffe066' },
+        { at: 62, enemy: 'buzz', count: 8, form: 'v', x: 0.5, color: '#9be7ff' },
+        { at: 67, enemy: 'rocket', count: 2, form: 'pair', x: 0.2, gap: 2.5 },
+        // wave 4: the big storm
+        { at: 74, enemy: 'sparky', count: 6, form: 'random', gap: 0.45 },
+        { at: 78, enemy: 'thunder', count: 3, form: 'line', x: 0.5, w: 0.8 },
+        { at: 82, enemy: 'blob', count: 4, form: 'random', gap: 0.6, color: '#9be7ff' },
+        { at: 86, enemy: 'swoopy', count: 6, form: 'sides', y: 0.15, gap: 0.45, color: '#ffe066' },
       ],
       events: [
-        { at: 35, event: 'banner', text: '⚡ Lightning storm! Dodge the yellow lanes!' },
-        { at: 36, event: 'lightning', count: 6, every: 1.3 },
+        { at: 1,  event: 'wave', text: '⛈️ Wave 1: Zappy bugs!' },
+        { at: 13, event: 'wave', text: '🚀 Wave 2: Rockets! Step out of the red lane' },
+        { at: 34, event: 'banner', text: '⚡ Lightning storm! Dodge the yellow lanes!' },
+        { at: 35, event: 'lightning', count: 5, every: 1.4 },
         { at: 43, event: 'banner', text: '🌩️ A Storm Cell rolls in!' },
+        { at: 56, event: 'wave', text: '🎯 Wave 3: Turret Tots!' },
         { at: 60, event: 'gift', kind: 'laser', x: 0.3 },
-        { at: 68, event: 'lightning', count: 4, every: 1.6 },
+        { at: 72, event: 'wave', text: '🌪️ Wave 4: The big storm!' },
+        { at: 76, event: 'lightning', count: 3, every: 1.8 },
         { at: 88, event: 'coinRain', count: 20 },
       ],
     },
     {
       id: 'ocean', name: 'Robot Fleet Bay', emoji: '🌊', blurb: 'Fly over the sparkly sea and outsmart a fleet of bath-toy robot boats.',
-      boss: 'admiral', bossAt: 100,
+      boss: 'admiral', bossAt: 104, bossGift: 'drone',
       theme: {
         sky: ['#1e88c9', '#4fc3e8'], ink: '#ffffff',
         layers: [
@@ -473,34 +516,44 @@ window.SKY_DATA = {
         weather: null,
       },
       waves: [
+        // wave 1: seagulls and tug boats
         { at: 1,  enemy: 'gull', count: 5, form: 'sides', y: 0.1, gap: 0.5 },
         { at: 5,  enemy: 'tugbot', count: 2, form: 'line', x: 0.5, w: 0.6 },
         { at: 10, enemy: 'sub', count: 2, form: 'line', x: 0.5, w: 0.7 },
-        { at: 14, enemy: 'gull', count: 8, form: 'sides', y: 0.15, gap: 0.35 },
-        { at: 19, enemy: 'tugbot', count: 3, form: 'line', x: 0.5, w: 0.8 },
-        { at: 24, enemy: 'buzz', count: 8, form: 'v', x: 0.5, color: '#4fc3e8' },
-        { at: 29, enemy: 'sub', count: 3, form: 'column', x: 0.5, gap: 1.2 },
-        { at: 36, enemy: 'battleship', count: 1, form: 'column', x: 0.5 },
-        { at: 40, enemy: 'gull', count: 6, form: 'sides', y: 0.12, gap: 0.6 },
-        { at: 56, enemy: 'tugbot', count: 4, form: 'line', x: 0.5, w: 0.85 },
-        { at: 62, enemy: 'sub', count: 2, form: 'line', x: 0.5, w: 0.5 },
-        { at: 66, enemy: 'gull', count: 10, form: 'sides', y: 0.1, gap: 0.3 },
-        { at: 74, enemy: 'bolt', count: 3, form: 'line', x: 0.5, w: 0.7, color: '#ffd23f' },
-        { at: 80, enemy: 'tugbot', count: 3, form: 'v', x: 0.5 },
-        { at: 86, enemy: 'sub', count: 3, form: 'line', x: 0.5, w: 0.8 },
+        // wave 2: bubble blobs and torpedoes
+        { at: 16, enemy: 'blob', count: 4, form: 'line', x: 0.5, w: 0.8, color: '#7fd6ff' },
+        { at: 20, enemy: 'rocket', count: 2, form: 'pair', x: 0.25, gap: 3, color: '#ffd23f' },
+        { at: 25, enemy: 'gull', count: 8, form: 'sides', y: 0.15, gap: 0.35 },
+        { at: 30, enemy: 'turret', count: 2, form: 'line', x: 0.5, w: 0.7, color: '#8592a8' },
+        // mini-boss
+        { at: 38, enemy: 'battleship', count: 1, form: 'column', x: 0.5 },
+        { at: 42, enemy: 'gull', count: 6, form: 'sides', y: 0.12, gap: 0.6 },
+        // wave 3: jellyfish rings
+        { at: 58, enemy: 'bee', count: 6, form: 'ring', x: 0.3, color: '#ff9ed2' },
+        { at: 61, enemy: 'bee', count: 6, form: 'ring', x: 0.7, color: '#ff9ed2', spin: -1.6 },
+        { at: 65, enemy: 'tugbot', count: 3, form: 'line', x: 0.5, w: 0.8 },
+        { at: 70, enemy: 'rocket', count: 3, form: 'column', x: 0.5, gap: 2.2, color: '#ffd23f' },
+        // wave 4: the blimp
+        { at: 78, enemy: 'blimp', count: 1, form: 'column', x: 0.5, color: '#9aa6b8' },
+        { at: 84, enemy: 'gull', count: 8, form: 'sides', y: 0.1, gap: 0.4 },
+        { at: 90, enemy: 'sub', count: 3, form: 'line', x: 0.5, w: 0.8 },
+        { at: 94, enemy: 'turret', count: 2, form: 'line', x: 0.5, w: 0.6, color: '#8592a8' },
       ],
       events: [
-        { at: 34, event: 'banner', text: '🚢 Big Barge ahead!' },
+        { at: 1,  event: 'wave', text: '🌊 Wave 1: Set sail!' },
+        { at: 14, event: 'wave', text: '🫧 Wave 2: Bubbles and torpedoes!' },
+        { at: 36, event: 'banner', text: '🚢 Big Barge ahead!' },
         { at: 52, event: 'banner', text: '🐳 A friendly whale brings gifts!' },
         { at: 53, event: 'gift', kind: 'drone', x: 0.3 },
         { at: 54, event: 'gift', kind: 'homing', x: 0.7 },
-        { at: 70, event: 'coinRain', count: 30 },
-        { at: 90, event: 'warp', duration: 5 },
+        { at: 56, event: 'wave', text: '🪼 Wave 3: Jelly rings!' },
+        { at: 76, event: 'wave', text: '🎈 Wave 4: Bloop Blimp (it is full of bees!)' },
+        { at: 88, event: 'coinRain', count: 30 },
       ],
     },
     {
       id: 'candy', name: 'Candy Clouds', emoji: '🍭', blurb: 'Cotton-candy clouds, lollipops and bouncing gumdrops. Yum!',
-      boss: 'queen', bossAt: 100,
+      boss: 'queen', bossAt: 104,
       theme: {
         sky: ['#ffb3d9', '#c9b3ff'], ink: '#8a2a6b',
         layers: [
@@ -511,33 +564,44 @@ window.SKY_DATA = {
         weather: 'sprinkles',
       },
       waves: [
+        // wave 1: sweet start
         { at: 1,  enemy: 'gumdrop', count: 4, form: 'line', x: 0.5, w: 0.7 },
         { at: 5,  enemy: 'jelly', count: 6, form: 'pair', x: 0.2, gap: 0.5 },
-        { at: 10, enemy: 'lolli', count: 1, form: 'column', x: 0.5 },
-        { at: 13, enemy: 'gumdrop', count: 6, form: 'random', gap: 0.5, color: '#7fd6ff' },
-        { at: 18, enemy: 'jelly', count: 8, form: 'v', x: 0.5, color: '#ffb020' },
-        { at: 23, enemy: 'lolli', count: 2, form: 'line', x: 0.5, w: 0.6 },
-        { at: 29, enemy: 'gumdrop', count: 8, form: 'random', gap: 0.35, color: '#2ecc71' },
-        { at: 36, enemy: 'cakebot', count: 1, form: 'column', x: 0.5 },
-        { at: 40, enemy: 'jelly', count: 6, form: 'line', x: 0.5, w: 0.9, color: '#a66bff' },
-        { at: 56, enemy: 'lolli', count: 2, form: 'line', x: 0.5, w: 0.7, color: '#3fa7ff' },
-        { at: 60, enemy: 'gumdrop', count: 10, form: 'random', gap: 0.3 },
-        { at: 68, enemy: 'swoopy', count: 8, form: 'sides', y: 0.12, gap: 0.4, color: '#ff7ad9' },
-        { at: 76, enemy: 'jelly', count: 10, form: 'pair', x: 0.1, gap: 0.35 },
-        { at: 84, enemy: 'lolli', count: 3, form: 'line', x: 0.5, w: 0.8, color: '#ffb020' },
+        { at: 10, enemy: 'blob', count: 4, form: 'random', gap: 0.6, color: '#ff9ed2' },
+        // wave 2: candy bees and lollipops
+        { at: 16, enemy: 'bee', count: 7, form: 'ring', x: 0.5, color: '#ff7ad9' },
+        { at: 20, enemy: 'lolli', count: 2, form: 'line', x: 0.5, w: 0.6 },
+        { at: 25, enemy: 'gumdrop', count: 6, form: 'random', gap: 0.45, color: '#7fd6ff' },
+        { at: 29, enemy: 'rocket', count: 2, form: 'pair', x: 0.2, gap: 2.5, color: '#ff7ad9' },
+        // mini-boss
+        { at: 38, enemy: 'cakebot', count: 1, form: 'column', x: 0.5 },
+        { at: 42, enemy: 'jelly', count: 6, form: 'line', x: 0.5, w: 0.9, color: '#a66bff' },
+        // wave 3: sprinkle turrets
+        { at: 58, enemy: 'turret', count: 3, form: 'line', x: 0.5, w: 0.7, color: '#ffb3d1' },
+        { at: 62, enemy: 'blob', count: 5, form: 'v', x: 0.5, color: '#ffb020' },
+        { at: 67, enemy: 'swoopy', count: 8, form: 'sides', y: 0.12, gap: 0.4, color: '#ff7ad9' },
+        { at: 72, enemy: 'rocket', count: 3, form: 'column', x: 0.5, gap: 2, color: '#ff7ad9' },
+        // wave 4: candy blimp + sugar rush
+        { at: 78, enemy: 'blimp', count: 1, form: 'column', x: 0.5, color: '#ff9ed2' },
+        { at: 84, enemy: 'bee', count: 6, form: 'ring', x: 0.3, color: '#ff7ad9' },
+        { at: 86, enemy: 'bee', count: 6, form: 'ring', x: 0.7, color: '#ff7ad9', spin: -1.6 },
+        { at: 92, enemy: 'lolli', count: 2, form: 'line', x: 0.5, w: 0.7, color: '#ffb020' },
       ],
       events: [
-        { at: 34, event: 'banner', text: '🎂 Cake Bot wants a party!' },
+        { at: 1,  event: 'wave', text: '🍬 Wave 1: Sweet start!' },
+        { at: 15, event: 'wave', text: '🐝 Wave 2: Candy bees!' },
+        { at: 36, event: 'banner', text: '🎂 Cake Bot wants a party!' },
         { at: 50, event: 'banner', text: '🍬 Sweet treats!' },
         { at: 50, event: 'coinRain', count: 35 },
         { at: 52, event: 'gift', kind: 'spread', x: 0.5 },
-        { at: 72, event: 'gift', kind: 'shield', x: 0.3 },
-        { at: 72, event: 'gift', kind: 'bomb', x: 0.7 },
+        { at: 56, event: 'wave', text: '🍭 Wave 3: Sprinkle Turrets!' },
+        { at: 76, event: 'wave', text: '🎈 Wave 4: Sugar rush!' },
+        { at: 80, event: 'gift', kind: 'shield', x: 0.3 },
       ],
     },
     {
       id: 'space', name: 'Starry Space', emoji: '🚀', blurb: 'Zoom past the moon, dodge space rocks and face the Mega Moon Mech!',
-      boss: 'mech', bossAt: 104,
+      boss: 'mech', bossAt: 108, bossGift: 'heart',
       theme: {
         sky: ['#0b1030', '#2a1a5e'], ink: '#ffe066',
         layers: [
@@ -549,31 +613,41 @@ window.SKY_DATA = {
         weather: 'sparkles',
       },
       waves: [
+        // wave 1: beep beep
         { at: 1,  enemy: 'beep', count: 6, form: 'pair', x: 0.2, gap: 0.45 },
         { at: 6,  enemy: 'rock', count: 4, form: 'random', gap: 0.7 },
-        { at: 11, enemy: 'ufo', count: 2, form: 'line', x: 0.5, w: 0.6 },
-        { at: 16, enemy: 'beep', count: 8, form: 'v', x: 0.5 },
-        { at: 21, enemy: 'rock', count: 10, form: 'random', gap: 0.35 },
-        { at: 27, enemy: 'ufo', count: 3, form: 'line', x: 0.5, w: 0.8 },
-        { at: 32, enemy: 'beep', count: 8, form: 'sides', y: 0.15, gap: 0.4, move: 'swoop', turn: 1.5, speed: 200 },
-        { at: 40, enemy: 'mothership', count: 1, form: 'column', x: 0.5 },
-        { at: 44, enemy: 'rock', count: 5, form: 'random', gap: 1.2 },
-        { at: 60, enemy: 'ufo', count: 2, form: 'line', x: 0.5, w: 0.5 },
-        { at: 62, enemy: 'beep', count: 10, form: 'random', gap: 0.3 },
-        { at: 70, enemy: 'rock', count: 12, form: 'random', gap: 0.3, speed: 120 },
-        { at: 78, enemy: 'bolt', count: 3, form: 'line', x: 0.5, w: 0.7, color: '#c9e6ff' },
-        { at: 84, enemy: 'ufo', count: 3, form: 'v', x: 0.5 },
-        { at: 90, enemy: 'beep', count: 8, form: 'pair', x: 0.15, gap: 0.4 },
+        { at: 11, enemy: 'beep', count: 6, form: 'ring', x: 0.5, move: 'orbit', radius: 80, spin: 1.3, speed: 55 },
+        // wave 2: space goo and rockets
+        { at: 17, enemy: 'blob', count: 4, form: 'random', gap: 0.6, color: '#b98bff' },
+        { at: 21, enemy: 'ufo', count: 2, form: 'line', x: 0.5, w: 0.6 },
+        { at: 26, enemy: 'rocket', count: 2, form: 'line', x: 0.5, w: 0.6, color: '#7fd6ff' },
+        { at: 31, enemy: 'rock', count: 8, form: 'random', gap: 0.4 },
+        { at: 35, enemy: 'turret', count: 2, form: 'line', x: 0.5, w: 0.7, color: '#c9e6ff' },
+        // mini-boss
+        { at: 42, enemy: 'mothership', count: 1, form: 'column', x: 0.5 },
+        { at: 46, enemy: 'rock', count: 5, form: 'random', gap: 1.2 },
+        // wave 3: warp zone
+        { at: 62, enemy: 'ufo', count: 2, form: 'line', x: 0.5, w: 0.5 },
+        { at: 64, enemy: 'bee', count: 6, form: 'ring', x: 0.3, color: '#7ee07e' },
+        { at: 66, enemy: 'bee', count: 6, form: 'ring', x: 0.7, color: '#7ee07e', spin: -1.6 },
+        { at: 71, enemy: 'rock', count: 10, form: 'random', gap: 0.35, speed: 110 },
+        // wave 4: the grand finale
+        { at: 80, enemy: 'blimp', count: 1, form: 'column', x: 0.5, color: '#9a7bff' },
+        { at: 86, enemy: 'rocket', count: 3, form: 'column', x: 0.5, gap: 2, color: '#7fd6ff' },
+        { at: 90, enemy: 'turret', count: 2, form: 'line', x: 0.5, w: 0.7, color: '#c9e6ff' },
+        { at: 94, enemy: 'beep', count: 8, form: 'pair', x: 0.15, gap: 0.4 },
       ],
       events: [
-        { at: 38, event: 'banner', text: '🛸 The Mother Saucer!' },
-        { at: 56, event: 'banner', text: '🚀 Warp speed!' },
-        { at: 56, event: 'warp', duration: 6 },
-        { at: 57, event: 'gift', kind: 'drone', x: 0.5 },
-        { at: 68, event: 'banner', text: '☄️ Meteor shower!' },
-        { at: 80, event: 'gift', kind: 'power', x: 0.3 },
-        { at: 80, event: 'gift', kind: 'heart', x: 0.7 },
-        { at: 95, event: 'coinRain', count: 30 },
+        { at: 1,  event: 'wave', text: '🚀 Wave 1: Beep beep!' },
+        { at: 15, event: 'wave', text: '🟣 Wave 2: Space goo!' },
+        { at: 40, event: 'banner', text: '🛸 The Mother Saucer!' },
+        { at: 58, event: 'wave', text: '🌌 Wave 3: Warp zone!' },
+        { at: 58, event: 'warp', duration: 6 },
+        { at: 59, event: 'gift', kind: 'drone', x: 0.5 },
+        { at: 70, event: 'banner', text: '☄️ Meteor shower!' },
+        { at: 78, event: 'wave', text: '🌟 Wave 4: Grand finale!' },
+        { at: 82, event: 'gift', kind: 'power', x: 0.3 },
+        { at: 98, event: 'coinRain', count: 30 },
       ],
     },
   ],

@@ -73,6 +73,10 @@
     combo() { tone(880, .1, 'triangle', .07); tone(1320, .18, 'triangle', .07, .08); },
     phase() { [392, 330, 262].forEach((f, i) => tone(f, .2, 'square', .05, i * .12)); },
     form() { if (canSound('form', 1.5)) { tone(660, .12, 'sine', .06); tone(990, .2, 'sine', .06, .1); } },
+    wave() { [523, 784].forEach((f, i) => tone(f, .14, 'triangle', .07, i * .1)); },
+    soon() { [660, 550, 660, 550].forEach((f, i) => tone(f, .16, 'sine', .06, i * .2)); },
+    rocketWarn() { if (canSound('rocketWarn', .3)) { tone(990, .1, 'square', .035); tone(990, .1, 'square', .035, .18); } },
+    rocketGo() { if (canSound('rocketGo', .15)) { noise(.35, .05); tone(500, .4, 'sawtooth', .03, 0, 120); } },
   };
 
   // =================================================================== SAVED PROGRESS & PREFERENCES
@@ -221,8 +225,9 @@
     stage.waves.forEach(w => {
       const c = w.count || 1, gap = w.gap || .5, x0 = w.x != null ? w.x : .5;
       for (let i = 0; i < c; i++) {
-        let x = x0, y = -30, at = w.at, dir = 0;
+        let x = x0, y = -30, at = w.at, dir = 0, ph = null;
         switch (w.form) {
+          case 'ring': ph = i / c * TAU; break;   // everyone shares the centre, spaced around the circle
           case 'line': x = c === 1 ? x0 : x0 + (i / (c - 1) - .5) * (w.w || .6); break;
           case 'v': { const m = i - (c - 1) / 2; x = x0 + m * .09; y = -30 - Math.abs(m) * 38; break; }
           case 'random': x = .08 + r() * .84; at += i * gap; break;
@@ -230,7 +235,7 @@
           case 'pair': x = i % 2 ? 1 - x0 : x0; at += Math.floor(i / 2) * gap; break;
           default: at += i * gap; // column
         }
-        list.push({ at, enemy: w.enemy, x: x * FW, y, dir, w });
+        list.push({ at, enemy: w.enemy, x: x * FW, y, dir, w, ph });
       }
     });
     (stage.events || []).forEach(ev => list.push({ at: ev.at, event: ev }));
@@ -283,6 +288,11 @@
       case 'combo': SND.combo(); comboFlash = { n: d.n, t: 0 }; break;
       case 'form': SND.form(); if (p) addFloat(p.x, p.y - 40, '🤝 Formation boost!', '#fff', 15, '#2f8ef0'); break;
       case 'banner': banner(d.text, 'msg'); FX.play('card'); break;
+      case 'wave': banner(d.text, 'wave'); SND.wave(); break;
+      case 'bossSoon': banner('👀 Boss incoming!', 'warn'); SND.soon(); break;
+      case 'rocket': SND.rocketWarn(); break;
+      case 'rocketGo': SND.rocketGo(); break;
+      case 'split': SND.pop(false); ring(d.x, d.y, 40, d.c || '#fff'); burst(d.x, d.y, [d.c || '#fff', '#fff'], 10, 150); break;
       case 'warp': if (G) G.warpT = d.d; tone(200, 1, 'sine', .06, 0, 900); break;
       case 'lightning': if (G && G.bg) G.bg.flash = .7; SND.thunder(); break;
       case 'strike': SND.strike(); shake(3); if (G && G.bg) G.bg.flash = Math.max(G.bg.flash, .25); break;
@@ -347,6 +357,11 @@
       G.st += dt;
       while (G.si < G.spawns.length && G.spawns[G.si].at <= G.st) runSpawn(G.spawns[G.si++]);
       G.progress = clamp(G.st / S.bossAt, 0, 1);
+      if (!G.bossSoon && G.st >= S.bossAt - 5) {
+        G.bossSoon = true;
+        emit('bossSoon', { name: D.bosses[S.boss].name });
+        giftBalloon(S.bossGift, .5);
+      }
       const left = G.enemies.filter(e => !e.def.friendly).length;
       if (G.st >= S.bossAt && (left === 0 || G.st >= S.bossAt + 8)) { setPhase('bossWarn'); emit('bossWarn', { name: D.bosses[S.boss].name }); }
     } else if (G.phase === 'bossWarn') {
@@ -363,13 +378,29 @@
 
   function runSpawn(s) {
     if (s.event) { runEvent(s.event); return; }
-    spawnEnemy(s.enemy, s.x, s.y, s.w, s.dir);
+    const e = spawnEnemy(s.enemy, s.x, s.y, s.w, s.dir);
+    if (e && s.ph != null) e.ph = s.ph;
+  }
+
+  // a gift power-up: the stage's choice, or a random (weighted) one
+  function randomPowerup() {
+    const hurt = G.players.some(p => p.hearts < p.maxHearts);
+    const w = Object.entries(D.powerups).map(([k, v]) => [k, v.weight * (k === 'heart' ? (hurt ? 1.5 : .2) : 1)]);
+    let r = Math.random() * w.reduce((s, x) => s + x[1], 0);
+    for (const [k, v] of w) { r -= v; if (r <= 0) return k; }
+    return w[0][0];
+  }
+  function giftBalloon(kind, x) {
+    const e = spawnEnemy('balloon', (x != null ? x : .5) * FW, -30, {}, 0);
+    if (e) e.gift = D.powerups[kind] ? kind : randomPowerup();
+    return e;
   }
 
   function runEvent(ev) {
     switch (ev.event) {
       case 'banner': emit('banner', { text: ev.text }); break;
-      case 'gift': { const e = spawnEnemy('balloon', (ev.x != null ? ev.x : .5) * FW, -30, {}, 0); if (e) e.gift = ev.kind; break; }
+      case 'wave': emit('wave', { text: ev.text }); break;
+      case 'gift': giftBalloon(ev.kind, ev.x); break;
       case 'coinRain': {
         const n = Math.round((ev.count || 20) * G.diff.coins);
         for (let i = 0; i < n; i++) G.timers.push({ t: i * .09, fn: () => { addPickup('coin', rand(30, FW - 30), -15, rand(-20, 20), rand(60, 120)); G.coinsDropped++; } });
@@ -404,6 +435,7 @@
     };
     if (def.move === 'drift') e.vx = rand(-35, 35);
     if (def.move === 'bounce') e.vx = (Math.random() < .5 ? -1 : 1) * def.speed;
+    if (def.move === 'orbit') { e.cx = x; e.cy = y - (def.radius || 60); e.ph = Math.random() * TAU; }
     G.enemies.push(e);
     return e;
   }
@@ -438,6 +470,30 @@
         break;
       case 'drift': e.x += e.vx * dt; e.y += sp * dt; e.rot += e.spin * dt; break;
       case 'follow': { const p = nearestPlayer(e.x, e.y); e.y += sp * .6 * dt; if (p) e.x += clamp(p.x - e.x, -1, 1) * 70 * dt; break; }
+      case 'orbit': {
+        // circle around a centre that drifts down; the circle grows in gently so a ring "opens up"
+        e.cy += sp * dt;
+        const R = (m.radius || 60) * Math.min(1, .35 + e.t * .9), a = e.ph + (m.spin || 1.5) * e.t;
+        e.x = e.cx + Math.cos(a) * R; e.y = e.cy + Math.sin(a) * R;
+        break;
+      }
+      case 'rocket': {
+        const hy = (m.holdY || .14) * FH;
+        if (e.st === 0) {   // fly in and stop
+          e.y += sp * dt * clamp((hy - e.y) / 80 + .25, .25, 1);
+          if (e.y >= hy - 2) {
+            e.st = 1; e.ht = 0;
+            const warn = (m.warn || 1.4) * G.diff.telegraph;
+            e.lane = addHazard({ kind: 'lane', x: e.x, w: e.r * 2 + 34, tele: warn, dur: .05 });
+            emit('rocket', { x: Math.round(e.x) });
+          }
+        } else if (e.st === 1) {   // shiver while the red lane warns everyone
+          e.ht += dt;
+          e.x = e.x0 + Math.sin(e.ht * 45) * 1.5;
+          if (e.ht >= (m.warn || 1.4) * G.diff.telegraph) { e.st = 2; e.ht = 0; e.x = e.x0; e.lane = null; emit('rocketGo', {}); }
+        } else e.y += (m.dive || 480) * Math.min(1, .3 + (e.ht += dt) * 2) * dt;
+        break;
+      }
       default: e.y += sp * dt; e.x += (m.vx || 0) * dt;
     }
   }
@@ -447,6 +503,14 @@
       if (e.dead) continue;
       e.t += dt; e.flash -= dt;
       moveEnemy(e, dt);
+      if (e.def.aim) {   // turn smoothly to face the nearest player (sprites face down at rot 0)
+        const p = nearestPlayer(e.x, e.y);
+        if (p) {
+          const want = Math.atan2(p.y - e.y, p.x - e.x) - Math.PI / 2;
+          let da = want - e.rot; da = Math.atan2(Math.sin(da), Math.cos(da));
+          e.rot += clamp(da, -3 * dt, 3 * dt);
+        }
+      }
       if (e.y > FH + 70 || e.y < -200 || e.x < -120 || e.x > FW + 120) { if (e.t > 1.5) e.dead = true; continue; }
       const sh = e.def.shoot;
       if (sh && e.y > 20 && e.y < FH * .62 && e.t > .6 && G.phase !== 'clear') {
@@ -504,6 +568,21 @@
     dropCoins(e.x, e.y, Math.round(def.coins * G.diff.coins));
     if (e.gift) dropPowerup(e.x, e.y, e.gift);
     else if (Math.random() < (def.drop || 0) * G.diff.drops || (G.pity > T.pityTime && !def.friendly)) dropPowerup(e.x, e.y);
+    if (e.lane) { e.lane.dead = true; e.lane = null; }   // a popped rocket takes its warning lane with it
+    if (def.split && D.enemies[def.split.enemy] && G.phase !== 'clear') splitEnemy(e, def.split);
+  }
+  // pop into smaller enemies that fly apart from where the big one was
+  function splitEnemy(e, sp) {
+    const n = sp.count || 2;
+    emit('split', { x: Math.round(e.x), y: Math.round(e.y), c: e.def.color });
+    for (let i = 0; i < n; i++) {
+      const off = n === 1 ? 0 : (i / (n - 1) - .5) * Math.min(80, e.r * 2);
+      const c = spawnEnemy(sp.enemy, clamp(e.x + off, 20, FW - 20), e.y, {}, off < 0 ? -1 : 1);
+      if (!c) continue;
+      if (c.def.move === 'bounce') c.vx = (off < 0 ? -1 : off > 0 ? 1 : (Math.random() < .5 ? -1 : 1)) * Math.abs(c.def.speed || 120);
+      if (c.def.move === 'orbit') { c.cx = e.x; c.cy = e.y; c.ph = i / n * TAU; c.x = e.x; c.y = e.y; }
+      if (c.def.move === 'drift') c.vx = off * 1.5;
+    }
   }
 
   // ------------------------------------------------------------------ pickups
@@ -1835,6 +1914,17 @@
       const x = 90, w = FW - 180, y = 14;
       g.fillStyle = 'rgba(20,20,50,.35)'; g.beginPath(); g.roundRect ? g.roundRect(x - 4, y - 4, w + 8, 14, 7) : g.rect(x - 4, y - 4, w + 8, 14); g.fill();
       g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(x, y + 1, w * G.progress, 4);
+      // a tick for every wave, filled in once you get there
+      for (const ev of G.stage.events || []) {
+        if (ev.event !== 'wave') continue;
+        const f = clamp(ev.at / G.stage.bossAt, 0, 1), done = G.progress >= f;
+        g.fillStyle = done ? '#ffd23f' : 'rgba(255,255,255,.55)';
+        g.beginPath(); g.arc(x + w * f, y + 3, done ? 5 : 4, 0, TAU); g.fill();
+        g.strokeStyle = 'rgba(35,48,74,.7)'; g.lineWidth = 1.5; g.stroke();
+      }
+      // the last 5 seconds before the boss glow red
+      const s5 = clamp(1 - 5 / G.stage.bossAt, 0, 1);
+      g.fillStyle = `rgba(255,93,115,${G.progress >= s5 ? .55 + .35 * Math.sin(t * 8) : .35})`; g.fillRect(x + w * s5, y + 1, w * (1 - s5), 4);
       SP.drawEmoji(g, '✈️', x + w * G.progress, y + 3, 16);
       SP.drawEmoji(g, '👑', x + w + 14, y + 3, 16);
     }
@@ -1974,6 +2064,8 @@
     '🪙 Coins are for the <b>hangar shop</b> between stages.',
     '👀 Bosses show a <b>!</b> and warning lanes before they attack.',
     '🫧 A bubble shield saves you from one hit.',
+    '🚀 A <b>red lane</b> means a rocket will zoom down it: just step to the side!',
+    '🎈 Just before the boss, a <b>gift balloon</b> floats in. Grab it!',
   ];
   function tipFor() { return TIPS[(G.idx + G.cfg.seed) % TIPS.length]; }
 
@@ -2264,7 +2356,7 @@
     renderProgressLine();
     // a little parade of enemies and bosses for the title screen
     const parade = $('parade');
-    ['buzz', 'puff', 'bolt', 'gumdrop', 'beep', 'rock', 'sub'].forEach(id => { const e = D.enemies[id]; parade.appendChild(SP.enemyThumb(e.look, e.color, 46, e.emoji)); });
+    ['buzz', 'bee', 'puff', 'blob', 'bolt', 'rocket', 'gumdrop', 'turret', 'beep', 'blimp'].forEach(id => { const e = D.enemies[id]; parade.appendChild(SP.enemyThumb(e.look, e.color, 46, e.emoji)); });
     Lobby.mount($('lobby'), {
       gameId: 'sky-shooter', min: 1, max: 4,
       getSettings: () => ({ difficulty: prefs.difficulty, stage: prefs.stage, buddy: prefs.buddy | 0 }),
@@ -2322,7 +2414,10 @@
   // test hook for automated checks (harmless for players)
   window.__sky = {
     get G() { return G; }, get RUN() { return RUN; }, tick: now => runFrame(now), keys, inputs, progress, perf, CB, CS,
-    debug: DEBUG ? { skip: () => debugKey('Digit0'), hurtBoss: f => G.boss && damageBoss(G.boss.maxHp * (f || .25), G.players[0].id), clear: () => debugKey('Equal'), god: on => { G.god = on; }, stage: i => hostStartStage(i), step } : null,
+    debug: DEBUG ? { skip: () => debugKey('Digit0'), hurtBoss: f => G.boss && damageBoss(G.boss.maxHp * (f || .25), G.players[0].id), clear: () => debugKey('Equal'), god: on => { G.god = on; }, stage: i => hostStartStage(i), step,
+      // jump to a stage time (seconds) and skip the waves before it
+      at: sec => { if (G.phase === 'intro') setPhase('play'); G.st = sec; while (G.si < G.spawns.length && G.spawns[G.si].at < sec) G.si++; },
+      spawn: (id, x) => spawnEnemy(id, (x != null ? x : .5) * FW, -30) } : null,
   };
 
   resize();

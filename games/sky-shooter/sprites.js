@@ -367,6 +367,80 @@
       g.fillStyle = darker(c, .2); g.beginPath(); g.moveTo(-3, 9); g.lineTo(3, 9); g.lineTo(0, 6); g.fill();
       face(g, 0, -4, .6, 'happy');
     },
+    // a wobbly jelly blob (splits into little ones)
+    blob(g, c, f) {
+      const sq = f ? 1.06 : .96;
+      g.save(); g.scale(sq, 1 / sq);
+      g.fillStyle = darker(c, .18);
+      g.beginPath(); g.moveTo(-17, 10);
+      g.quadraticCurveTo(-19, -16, 0, -17); g.quadraticCurveTo(19, -16, 17, 10);
+      for (let i = 0; i < 4; i++) g.quadraticCurveTo(17 - (i + .5) * 8.5, 19, 17 - (i + 1) * 8.5, 10);
+      g.closePath(); g.fill();
+      g.fillStyle = c; ell(g, 0, -2, 15, 13); g.fill();
+      g.fillStyle = 'rgba(255,255,255,.55)'; ell(g, -6, -9, 5, 3, -.4); g.fill(); circle(g, 7, -10, 1.8); g.fill();
+      g.restore();
+      face(g, 0, 0, .7, f ? 'o' : 'grumpy');
+    },
+    // a round bumble bee
+    bee(g, c, f) {
+      g.fillStyle = 'rgba(230,245,255,.8)'; g.strokeStyle = 'rgba(80,110,160,.6)'; g.lineWidth = 1.2;
+      const wy = f ? -12 : -8;
+      ell(g, -9, wy, 8, 5, -.7); g.fill(); g.stroke(); ell(g, 9, wy, 8, 5, .7); g.fill(); g.stroke();
+      g.fillStyle = '#23304a'; g.beginPath(); g.moveTo(-3, 11); g.lineTo(3, 11); g.lineTo(0, 17); g.fill();
+      g.fillStyle = c; ell(g, 0, 0, 12, 12.5); g.fill();
+      g.save(); ell(g, 0, 0, 12, 12.5); g.clip();
+      g.fillStyle = '#23304a'; g.fillRect(-13, 3, 26, 3.5); g.fillRect(-13, 9, 26, 3.5);
+      g.restore();
+      g.strokeStyle = darker(c, .45); g.lineWidth = 1.5; ell(g, 0, 0, 12, 12.5); g.stroke();
+      g.strokeStyle = '#23304a'; g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(-3, -11); g.quadraticCurveTo(-6, -17, -9, -16); g.moveTo(3, -11); g.quadraticCurveTo(6, -17, 9, -16); g.stroke();
+      face(g, 0, -4, .6, 'grumpy');
+    },
+    // a cartoon rocket pointing down (it zooms down its lane)
+    rocket(g, c, f) {
+      // flame at the back (top)
+      g.fillStyle = f ? '#ffd23f' : '#ff8a3d';
+      g.beginPath(); g.moveTo(-6, -16); g.quadraticCurveTo(0, -27 - f * 3, 6, -16); g.fill();
+      g.fillStyle = '#fff6b0'; g.beginPath(); g.moveTo(-3, -16); g.quadraticCurveTo(0, -23, 3, -16); g.fill();
+      // fins
+      g.fillStyle = darker(c, .25);
+      g.beginPath(); g.moveTo(-8, -14); g.lineTo(-15, -20); g.lineTo(-15, -6); g.lineTo(-8, -4); g.fill();
+      g.beginPath(); g.moveTo(8, -14); g.lineTo(15, -20); g.lineTo(15, -6); g.lineTo(8, -4); g.fill();
+      // body + nose
+      g.fillStyle = '#f3f6ff'; g.beginPath(); rr(g, -8, -16, 16, 22, 5); g.fill();
+      g.fillStyle = c; g.beginPath(); g.moveTo(-8, 4); g.quadraticCurveTo(-8, 18, 0, 24); g.quadraticCurveTo(8, 18, 8, 4); g.closePath(); g.fill();
+      g.strokeStyle = darker(c, .4); g.lineWidth = 1.5; g.stroke();
+      g.fillStyle = c; g.fillRect(-8, -9, 16, 3);
+      face(g, 0, -3, .45, 'grumpy');
+    },
+    // a little cannon on a round base; the game turns it to face you
+    turret(g, c, f) {
+      g.fillStyle = 'rgba(35,48,74,.25)'; circle(g, 0, 2, 19); g.fill();
+      g.fillStyle = darker(c, .25); circle(g, 0, 0, 17); g.fill();
+      g.fillStyle = '#ffd23f'; for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + f * .5; circle(g, Math.cos(a) * 14, Math.sin(a) * 14, 1.8); g.fill(); }
+      // barrel pointing down
+      g.fillStyle = '#5b6888'; g.beginPath(); rr(g, -5, 4, 10, 20 + (f ? -2 : 0), 3); g.fill();
+      g.fillStyle = '#23304a'; g.fillRect(-5, 20 + (f ? -2 : 0), 10, 4);
+      g.fillStyle = c; circle(g, 0, 0, 12); g.fill();
+      g.strokeStyle = darker(c, .4); g.lineWidth = 1.6; g.stroke();
+      face(g, 0, -2, .6, 'grumpy');
+    },
+    // a chubby airship with a propeller
+    blimp(g, c, f) {
+      g.fillStyle = darker(c, .3);
+      g.beginPath(); g.moveTo(-6, -20); g.lineTo(-13, -28); g.lineTo(-13, -17); g.fill();
+      g.beginPath(); g.moveTo(6, -20); g.lineTo(13, -28); g.lineTo(13, -17); g.fill();
+      g.fillStyle = c; ell(g, 0, -2, 17, 25); g.fill();
+      g.strokeStyle = darker(c, .4); g.lineWidth = 1.6; g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2;
+      g.beginPath(); g.ellipse(0, -2, 8, 25, 0, 0, TAU); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,.45)'; ell(g, -7, -12, 4, 8, .2); g.fill();
+      // gondola + propeller (at the top: it flies down)
+      g.fillStyle = '#8c5a3c'; g.beginPath(); rr(g, -7, 18, 14, 7, 3); g.fill();
+      g.fillStyle = '#5b6888'; g.fillRect(-1, -30, 2, 5);
+      g.fillStyle = '#c9d3ea'; ell(g, 0, -30, f ? 10 : 3, 2.5); g.fill();
+      face(g, 0, 2, .7, 'grumpy');
+    },
   };
 
   const enemyCache = new Map();
