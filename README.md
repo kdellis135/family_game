@@ -9,6 +9,7 @@ Browser games for the whole family to play together on one computer: up to 4 pla
 | Game | Type | Players |
 |------|------|---------|
 | 🏝️ **Island of Wonders** | Board game. Buy dreamy places, take on family challenges and quizzes, and build team Wonders together. Nobody is ever knocked out, and everyone gets an award at the end. | 2–4 |
+| 🏎️ **Rainbow Rally** | Racing game. 1–4 racers on one keyboard, or online across several computers. Drift, boost, grab mystery boxes and dodge silly bananas on 4 tracks. Players who fall behind get catch-up help, and everyone gets an award. | 1–4 |
 
 ## Play locally
 
@@ -45,6 +46,16 @@ Everything fun to tweak is in [`games/island-of-wonders/board-data.js`](games/is
 - **Surprise cards**: add a line like `{ icon: '🦄', text: 'A unicorn gives you a ride!', effect: 'move', steps: 4 }`
 - **Family challenges and quizzes**: add your own questions, inside jokes and silly dares (`challenges`)
 - **Team Wonders**: what the family builds together (`wonders`)
+
+## ✏️ Changing Rainbow Rally
+
+Everything fun to tweak is in [`games/rainbow-rally/track-data.js`](games/rainbow-rally/track-data.js):
+
+- **Tracks**: add your own. Draw the road as a list of points on a 1000 × 700 grid, pick colours and decoration emojis, and place boost pads, coins, mystery boxes and slip patches. The step-by-step guide is at the top of the file.
+- **Driving and kindness**: top speed, grip, drift boosts, catch-up help for players who fall behind (`tuning`)
+- **Rides**: names and shapes of the vehicles (`vehicles`)
+- **Keys**: each player's keyboard layout (`controls`)
+- **Mystery box items, finish messages and awards** (`items`, `finishMessages`, `awards`)
 
 ## ➕ Adding a new game
 

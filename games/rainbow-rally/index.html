@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rainbow Rally · Family Game Night</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏎️</text></svg>">
+  <link rel="stylesheet" href="../../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="bg-stripes"></div>
+
+  <!-- ============ SETUP ============ -->
+  <section id="setup" class="screen">
+    <div class="setup-card">
+      <a href="../../" class="back-link">← All games</a>
+      <div class="setup-title">
+        <div class="hero-car">🏎️<span class="puff">💨</span></div>
+        <h1>Rainbow Rally</h1>
+        <p>Zoom around beaches, candy canyons, snowy peaks and outer space!</p>
+      </div>
+
+      <h3>👨‍👩‍👧‍👦 Who's racing?</h3>
+      <div id="lobby"></div>
+
+      <h3>🚗 Pick your ride <small>(players on this computer)</small></h3>
+      <div id="garage" class="garage"></div>
+
+      <div id="raceSettings">
+        <h3>🗺️ Pick a track</h3>
+        <div id="trackPicker" class="track-grid"></div>
+        <div class="opt-row">
+          <div><h3>🔁 How many laps?</h3><div id="lapPicker" class="choices"></div></div>
+          <div><h3>🤖 Robot buddies</h3><div id="botPicker" class="choices"></div></div>
+        </div>
+      </div>
+
+      <details class="how">
+        <summary>📜 How to play</summary>
+        <ul>
+          <li>🏎️ <b>Steer</b> with your two keys. With <b>auto-gas</b> on, your car drives by itself, so you only steer! The down key brakes and backs up.</li>
+          <li>🌀 Turn hard at full speed to <b>drift</b>. Hold the drift until the sparks turn orange, then let go for a <b>mini-turbo</b>!</li>
+          <li>⏩ Drive over <b>boost pads</b> to zoom, and grab 🪙 <b>coins</b>.</li>
+          <li>🎁 <b>Mystery boxes</b> give you a 🚀 turbo, a 🫧 bubble shield, a ⭐ super star, or drop a 🍌 banana behind you.</li>
+          <li>😵 Bananas and silly patches only make you spin for a second. Whee!</li>
+          <li>💛 Behind? You get a little extra speed, and if you fall far behind you get a free <b>"Catch up!"</b> jump.</li>
+          <li>⏸️ Press <kbd>Esc</kbd> to pause. Everybody gets an award at the end!</li>
+        </ul>
+      </details>
+
+      <div class="setup-actions">
+        <button id="startBtn" class="btn big green">🏁 Start the race!</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ GAME ============ -->
+  <section id="game" class="screen" hidden>
+    <canvas id="cv"></canvas>
+    <div class="hud-top">
+      <button id="pauseBtn" class="btn small gray">⏸ Pause <kbd>Esc</kbd></button>
+      <div class="race-info"><span id="trackName"></span><span id="raceTime"></span></div>
+    </div>
+    <div id="banner" class="banner"></div>
+    <div id="hudPlayers" class="hud-players"></div>
+
+    <div id="pause" class="overlay" hidden>
+      <div class="ov-card">
+        <div class="ov-icon">⏸️</div>
+        <h2>Paused</h2>
+        <p>Take a breather! Press <kbd>Esc</kbd> to keep racing.</p>
+        <div class="ov-btns">
+          <button id="resumeBtn" class="btn big green">▶ Keep racing</button>
+          <span id="pauseHostOnly">
+            <button id="restartBtn" class="btn blue">🔁 Restart race</button>
+            <button id="endBtn" class="btn purple">🏁 End race &amp; see awards</button>
+          </span>
+          <button id="quitBtn" class="btn gray">⚙️ Back to setup</button>
+          <a class="btn gray" href="../../">🎮 All games</a>
+        </div>
+      </div>
+    </div>
+
+    <div id="results" class="overlay" hidden>
+      <div class="results-card">
+        <h1>🏁 Race Complete! 🎊</h1>
+        <p id="resultSub" class="result-sub"></p>
+        <div id="resultList" class="result-list"></div>
+        <div id="resultsHost">
+          <p class="next-label">Next track:</p>
+          <div id="nextTracks" class="next-tracks"></div>
+          <div class="ov-btns">
+            <button id="againBtn" class="btn big green">🔁 Race again!</button>
+            <button id="setupBtn" class="btn big blue">⚙️ Change setup</button>
+            <a class="btn big gray" href="../../">🎮 All games</a>
+          </div>
+        </div>
+        <p id="resultsWait" class="next-label" hidden>⏳ The host can start the next race…</p>
+      </div>
+    </div>
+
+    <div id="lostConn" class="overlay" hidden>
+      <div class="ov-card">
+        <div class="ov-icon">📡</div>
+        <h2>Lost connection</h2>
+        <p>We can't reach the host computer anymore.</p>
+        <div class="ov-btns"><a class="btn big blue" href="./">🔁 Back to setup</a></div>
+      </div>
+    </div>
+  </section>
+
+  <script src="../../shared/fx.js"></script>
+  <script src="../../shared/family.js"></script>
+  <script src="../../shared/net.js"></script>
+  <script src="track-data.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
