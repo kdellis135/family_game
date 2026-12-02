@@ -121,3 +121,36 @@ body {
   width: 46px; height: 46px; border-radius: 50%; border: none; cursor: pointer;
   background: rgba(255,255,255,.85); font-size: 1.3rem; box-shadow: var(--shadow);
 }
+
+/* ---------- Online lobby (shared/net.js) ---------- */
+.lobby-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.lobby-tabs button {
+  font: 600 1rem var(--font); border: 3px solid #e3e8f2; background: #fff; color: var(--ink);
+  border-radius: 14px; padding: .55em 1.1em; cursor: pointer;
+}
+.lobby-tabs button.sel { border-color: var(--accent-2); background: #e6f4ff; }
+.lobby-panel h4 { margin: 16px 0 8px; }
+.lobby-panel h4 small { font-weight: 500; color: var(--ink-soft); }
+.lobby-room { margin-top: 18px; text-align: center; }
+.room-code { font-size: 1.3rem; }
+.room-code b {
+  font-size: 2.4rem; letter-spacing: .2em; background: #fff; padding: .1em .5em; border-radius: 14px;
+  box-shadow: var(--shadow); margin-left: .3em; color: #2f8ef0; display: inline-block;
+}
+.lobby-hint { color: var(--ink-soft); }
+.lobby-link { width: min(380px, 70%); font: 500 .9rem var(--font); padding: .4em; border-radius: 8px; border: 2px solid #e3e8f2; }
+.lobby-list { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.lobby-chip {
+  display: flex; align-items: center; gap: 8px; background: #fff; border: 3px solid; border-radius: 999px;
+  padding: 4px 14px 4px 4px; font-weight: 600;
+}
+.lobby-chip .lc-av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 1.3rem; }
+.lobby-chip small { color: var(--ink-soft); font-weight: 500; }
+.lobby-actions { display: flex; justify-content: center; margin-top: 16px; }
+.lobby-err { color: #d6453d; font-weight: 600; min-height: 1.2em; }
+.join-row { display: flex; gap: 10px; justify-content: center; align-items: center; }
+.code-input {
+  font: 700 2rem var(--font); letter-spacing: .25em; text-transform: uppercase; width: 7em; text-align: center;
+  border: 3px solid #e3e8f2; border-radius: 14px; padding: .15em; color: #2f8ef0;
+}
+.code-input:focus { outline: none; border-color: var(--accent-2); }
