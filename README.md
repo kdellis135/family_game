@@ -10,6 +10,7 @@ Browser games for the whole family to play together on one computer: up to 4 pla
 |------|------|---------|
 | 🏝️ **Island of Wonders** | Party board game (Mario-Party style). Pick your path across a branching island map, buy ⭐ Stars, use magic items, play a real-time mini-game after every round, team up against bosses, and collect stamps and hats in your Island Passport. One computer or online. Nobody is ever knocked out, and everyone gets an award. | 2–4 |
 | 🏎️ **Rainbow Rally** | Racing game. 1–4 racers on one keyboard, or online across several computers. Drift, boost, grab mystery boxes and dodge silly bananas on 4 tracks. Players who fall behind get catch-up help, and everyone gets an award. | 1–4 |
+| ✈️ **Sky Squad** | Co-op aircraft shooter. 1–4 pilots on one keyboard, online, or both. Fly through 5 themed stages, pop silly robots into stars and coins, rescue teammates, upgrade planes in the hangar and beat 5 big bosses together. Easy mode is made for young kids. | 1–4 |
 
 ## Play locally
 
@@ -76,6 +77,18 @@ Everything fun to tweak is in [`games/rainbow-rally/track-data.js`](games/rainbo
 - **Rides**: names and shapes of the vehicles (`vehicles`)
 - **Keys**: each player's keyboard layout (`controls`)
 - **Mystery box items, finish messages and awards** (`items`, `finishMessages`, `awards`)
+
+## ✏️ Changing Sky Squad
+
+Everything fun to tweak is in [`games/sky-shooter/stage-data.js`](games/sky-shooter/stage-data.js). Step-by-step guides for adding a stage, an enemy and a boss are at the top of that file.
+
+- **Stages**: theme colours and background layers, enemy waves (`waves`), surprises like gift balloons, coin showers, lightning storms and warp speed (`events`), and which boss comes at the end (`stages`)
+- **Enemies**: look, colour, health, how they fly and how they shoot (`enemies`)
+- **Bosses**: health, phases and their attacks, with how long the warning lasts before each attack (`bosses`)
+- **Difficulty**: hearts, bullet speed, how many bullets, warning time, respawn time for Easy / Normal / Hard (`difficulties`)
+- **Planes, paint jobs and trails**, and how to unlock them (`planes`, `skins`, `trails`)
+- **Power-ups, hangar shop prices, keys and awards** (`powerups`, `shop`, `controls`, `awards`)
+- Drawing lives in `sprites.js` and game logic in `game.js`. Add `?debug=1` to the address for test keys: 9 = invincible, 0 = skip to the boss, - = hurt the boss, = = clear the stage.
 
 ## ➕ Adding a new game
 

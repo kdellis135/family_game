@@ -34,13 +34,12 @@ window.GAMES = [
   },
   {
     id: 'sky-shooter',
-    title: 'Sky Shooter (coming soon)',
+    title: 'Sky Squad',
     emoji: '✈️',
-    path: '#',
-    description: 'Fly together, blast enemies and defeat the bosses.',
+    path: 'games/sky-shooter/',
+    description: 'Fly together through sunny skies, thunderstorms, a robot fleet, candy clouds and space! Pop silly robots, rescue your teammates and beat 5 big bosses as a team.',
     players: '1–4',
-    tags: ['Co-op', 'Action'],
+    tags: ['Co-op shooter', 'Same keyboard', 'Online', '5 stages'],
     color: '#a66bff',
-    comingSoon: true,
   },
 ];
