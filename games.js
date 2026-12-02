@@ -17,9 +17,9 @@ window.GAMES = [
     title: 'Island of Wonders',
     emoji: '🏝️',
     path: 'games/island-of-wonders/',
-    description: 'Explore a magical island, collect dreamy places, take on family challenges and build Wonders together as a team!',
+    description: 'A party adventure! Race along winding island paths to grab the Stars, use magic items, beat team bosses and play a real-time mini-game after every round. On one computer or online.',
     players: '2–4',
-    tags: ['Board game', 'Team goals', '30–60 min'],
+    tags: ['Party board game', '9 mini-games', 'Co-op bosses', 'Online', '20–60 min'],
     color: '#ffb020',
   },
   {

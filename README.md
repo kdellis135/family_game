@@ -8,7 +8,7 @@ Browser games for the whole family to play together on one computer: up to 4 pla
 
 | Game | Type | Players |
 |------|------|---------|
-| 🏝️ **Island of Wonders** | Board game. Buy dreamy places, take on family challenges and quizzes, and build team Wonders together. Nobody is ever knocked out, and everyone gets an award at the end. | 2–4 |
+| 🏝️ **Island of Wonders** | Party board game (Mario-Party style). Pick your path across a branching island map, buy ⭐ Stars, use magic items, play a real-time mini-game after every round, team up against bosses, and collect stamps and hats in your Island Passport. One computer or online. Nobody is ever knocked out, and everyone gets an award. | 2–4 |
 | 🏎️ **Rainbow Rally** | Racing game. 1–4 racers on one keyboard, or online across several computers. Drift, boost, grab mystery boxes and dodge silly bananas on 4 tracks. Players who fall behind get catch-up help, and everyone gets an award. | 1–4 |
 
 ## Play locally
@@ -39,13 +39,33 @@ games/
 
 ## ✏️ Changing Island of Wonders
 
-Everything fun to tweak is in [`games/island-of-wonders/board-data.js`](games/island-of-wonders/board-data.js):
+Files in [`games/island-of-wonders/`](games/island-of-wonders/):
 
-- **Rules and numbers**: starting coins, visit fees, Wonder goals, rewards (`settings`)
-- **Places**: rename them, change emojis or prices (`spaces`)
-- **Surprise cards**: add a line like `{ icon: '🦄', text: 'A unicorn gives you a ride!', effect: 'move', steps: 4 }`
-- **Family challenges and quizzes**: add your own questions, inside jokes and silly dares (`challenges`)
-- **Team Wonders**: what the family builds together (`wonders`)
+```
+content-data.js   ✏️ rules & numbers, space types, items, round events, bosses, cards, wheels,
+                     challenges & quizzes, bonus stars, awards, passport stamps and hats
+map-data.js       ✏️ the island map: every space, its position, type and where the paths go
+minigames/        ✏️ one file per mini-game + registry.js (how mini-games work)
+game.js           the game engine (runs on the host computer only)
+ui.js             draws the board, prompts and results on every computer
+mg-runner.js      the mini-game screen: keys, intro, countdown, drawing
+net-sync.js       online glue: state from the host, button presses back to it
+passport.js       Island Passport (stamps, hats, lifetime stats; saved per name)
+main.js           setup screen, lobby, test switches
+```
+
+- **Rules and numbers**: star price, coins per space, mini-game prizes, game lengths, how often bosses come (`settings`)
+- **Island Cards**: add a line like `{ icon: '🦄', text: 'A unicorn gives you a ride!', effect: 'move', steps: 4 }` (`cards`; all effects are listed above the cards)
+- **Items**: add one with an existing `use` kind, e.g. a cheaper Double Dice (`items`)
+- **Round events**: mix and match `mods` like `{ coinMult: 2, fog: true }` (`events`)
+- **Family challenges and quizzes**: your own questions, inside jokes and silly dares (`challenges`)
+- **Passport stamps and hats**: new achievements and the hats they unlock (`stamps`, `hats`)
+
+**Add a space to the map** (`map-data.js`): give it a new id, `x`/`y` on the 1600 × 1000 map, a `type` and an `area`, then point the earlier space's `next` at it and its own `next` at the later one. A fork is a `next` with two `{ to, label, hint }` entries; add `when: 'lowtide'` for a secret path that only opens during a round event. `star: true` lets the Star appear there.
+
+**Add a mini-game**: copy a file in `minigames/` (e.g. `balloon-pump.js`, ~80 lines), give it a new `id`, and add a `<script>` line for it in `index.html` after the others. The interface is documented at the top of [`minigames/registry.js`](games/island-of-wonders/minigames/registry.js): `init` makes the state, `input(st, slot, down)` gets a player's one button, `tick` moves the game on, `result` returns scores (or `win` for team games) and `draw` paints a 960 × 540 canvas. Only the host runs the game; every computer draws it, so keep the state plain JSON and draw with `v.t`. Set `kind: 'coop'` for a team game, or `boss: true` and add it to `bosses` in `content-data.js` for a boss fight.
+
+**Test switches** (add to the URL): `?speed=4` runs faster, `?auto=1` lets the computer play, `?rounds=2` shortens the game, `?mg=crab-hop` forces a mini-game, `?event=fog` forces a round event, `?boss=1` makes every round a boss round.
 
 ## ✏️ Changing Rainbow Rally
 

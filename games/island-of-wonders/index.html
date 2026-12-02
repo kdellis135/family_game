@@ -15,75 +15,74 @@
   <section id="setup" class="screen">
     <div class="setup-card">
       <a href="../../" class="back-link">← All games</a>
+      <button id="passportBtn" class="passport-link" title="Stamps, hats and records">📔 Passport</button>
       <div class="setup-title">
         <div class="island-emoji">🏝️</div>
         <h1>Island of Wonders</h1>
-        <p>Explore a magical island, collect dreamy places and build Wonders together!</p>
+        <p>Race around a magical island, grab the ⭐ Stars, and play crazy mini-games together!</p>
+        <div class="feature-row">
+          <span>⭐ Collect stars</span><span>🎮 9 mini-games</span><span>🎒 Magic items</span><span>👹 Team bosses</span><span>🌐 Play online</span>
+        </div>
       </div>
 
-      <h3>Who's playing? <small>(2–4 players)</small></h3>
-      <div id="roster"></div>
+      <div id="settingsBox">
+        <h3>How long?</h3>
+        <div id="lengths" class="lengths"></div>
+      </div>
 
-      <h3>How long?</h3>
-      <div id="lengths" class="lengths"></div>
+      <div id="lobby"></div>
 
       <details class="how">
         <summary>📜 How to play</summary>
-        <ul>
-          <li>🎲 <b>Roll</b> the dice (press <kbd>Space</kbd> or click) and hop around the island.</li>
-          <li>🏷️ Land on a free place? <b>Buy it!</b> When friends visit, they leave you a visit fee.</li>
-          <li>🎨 Own <b>both places of a color</b>? Click them on your turn to upgrade: 🏠 → 🏡 → 🏰.</li>
-          <li>🛠️ <b>Wonder Workshops</b>: donate coins for the whole team. The bank doubles it, and when a Wonder is finished <b>everyone</b> gets a reward!</li>
-          <li>🎯 <b>Family Challenges</b> are real-life mini games and quizzes. Help each other!</li>
-          <li>🧚 Out of coins? The Island Fairy always helps. Nobody is ever out!</li>
-          <li>🏆 After the last round, everyone gets an award, and whoever has the most treasure is crowned Treasure Champion.</li>
-        </ul>
+        <div class="how-body" id="howBody"></div>
       </details>
 
       <div class="setup-actions">
         <button id="continueBtn" class="btn big blue" hidden>▶ Continue saved game</button>
-        <button id="startBtn" class="btn big green">🏝️ Start Adventure!</button>
       </div>
     </div>
   </section>
 
   <!-- ============ GAME ============ -->
   <section id="game" class="screen" hidden>
-    <aside id="sidebar">
-      <div class="side-top">
-        <a class="btn small gray" href="../../">← Games</a>
-        <button id="quitBtn" class="btn small gray" title="Finish the game now and see the awards">🏁 Finish now</button>
-      </div>
-      <div id="players"></div>
-    </aside>
-
-    <main id="boardWrap">
-      <div id="board">
-        <div id="center">
-          <div class="c-head">
-            <div class="logo">🏝️ Island of Wonders</div>
-            <div class="round" id="roundInfo"></div>
-          </div>
-
-          <div id="turnInfo" class="turn-info"></div>
-
-          <div class="dice-zone">
-            <div class="dice"><div class="die" id="die1"></div><div class="die" id="die2"></div></div>
-            <div class="actions">
-              <button id="rollBtn" class="btn big">🎲 Roll <kbd>Space</kbd></button>
-              <button id="endBtn" class="btn big blue">Next player ➜ <kbd>Space</kbd></button>
-            </div>
-          </div>
-
-          <div class="c-boxes">
-            <div class="wonder-box" id="wonderBox"></div>
-            <div class="pot-box" id="potBox"></div>
-          </div>
-
-          <ul id="log"></ul>
+    <header id="topbar">
+      <a class="btn small gray" href="../../" title="Back to all games">←</a>
+      <div id="roundChip" class="chip"></div>
+      <div id="eventChip" class="chip event" hidden></div>
+      <div id="wonderChip" class="chip wonder"></div>
+      <div class="grow"></div>
+      <div id="netChip" class="chip" hidden></div>
+      <button id="helpBtn" class="btn small blue" title="How to play">❔</button>
+      <button id="quitBtn" class="btn small gray" title="Finish the game after this turn">🏁 Finish</button>
+    </header>
+    <div id="main">
+      <aside id="sidebar">
+        <div id="players"></div>
+        <ul id="log"></ul>
+      </aside>
+      <div id="mapCol">
+        <div id="mapWrap">
+          <svg id="mapSvg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg>
+          <div id="mapLayer"></div>
+        </div>
+        <div id="dock">
+          <div id="dockWho"></div>
+          <div id="dockDice"></div>
+          <div id="dockBtns"></div>
         </div>
       </div>
-    </main>
+    </div>
+  </section>
+
+  <!-- ============ MINI-GAME ============ -->
+  <section id="mg" class="screen" hidden>
+    <div id="mgTitle" class="mg-title"></div>
+    <div id="mgStage" class="mg-stage">
+      <canvas id="mgCanvas" width="960" height="540"></canvas>
+      <div id="mgIntro" class="mg-intro" hidden></div>
+      <div id="mgCount" class="mg-count" hidden></div>
+    </div>
+    <div id="mgLegend" class="mg-legend"></div>
   </section>
 
   <!-- ============ RESULTS ============ -->
@@ -94,17 +93,52 @@
       <div id="resultList" class="result-list"></div>
       <div class="setup-actions">
         <button id="againBtn" class="btn big green">🔁 Play again</button>
-        <a class="btn big blue" href="../../">🎮 All games</a>
+        <p id="againWait" class="lobby-hint" hidden>The host can start a new game.</p>
+        <a class="btn big blue" href="./">🏝️ Back to the start</a>
+        <a class="btn big gray" href="../../">🎮 All games</a>
       </div>
     </div>
   </section>
 
   <div id="modal" class="modal" hidden><div id="modalCard" class="modal-card"></div></div>
+  <div id="infoModal" class="modal info" hidden></div>
   <div id="banner"></div>
+
+  <template id="howTpl">
+    <div class="info-ic">🏝️</div><h3>How to play</h3>
+    <ul class="how-list">
+      <li>🎲 <b>Roll</b> the Island Dice (1–10) with <kbd>Space</kbd> (or click). At a fork in the path, pick a way with <kbd>1</kbd> <kbd>2</kbd> or click the glowing bubble.</li>
+      <li>⭐ Walk past the <b>Star</b> and buy it for 20 🪙. Most stars wins! Coins break ties.</li>
+      <li>🎒 Carry up to 3 <b>items</b>. Use one before you roll with <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>.</li>
+      <li>🎮 After every round: a <b>mini-game</b> for everyone! Each player has ONE key: alone at a computer = <kbd>Space</kbd> or mouse. Sharing a keyboard: <kbd>Q</kbd> <kbd>P</kbd> (2 players), <kbd>Q</kbd> <kbd>V</kbd> <kbd>P</kbd> (3), <kbd>Q</kbd> <kbd>V</kbd> <kbd>P</kbd> <kbd>↑</kbd> (4).</li>
+      <li>🌈 Every round has an <b>island event</b> that changes the rules. 👹 Every few rounds a <b>boss</b> appears: beat it together!</li>
+      <li>🪙 Blue +3 · 💥 Red −3 · ❓ Island Card · 🛒 Shop · 🎯 Challenge · ⚔️ Duel · 🍀 Lucky · 🌀 Whirlpool · 🎁 Chest · 🕳️ Tunnel · 🚀 Rocket · ⛲ Wishing Well · 🛠️ Wonder Workshop</li>
+      <li>🧚 Out of coins or behind? The Island Fairy always helps. Everybody gets an award at the end, and stamps in their 📔 Passport!</li>
+    </ul>
+  </template>
 
   <script src="../../shared/fx.js"></script>
   <script src="../../shared/family.js"></script>
-  <script src="board-data.js"></script>
+  <script src="../../shared/net.js"></script>
+  <script src="content-data.js"></script>
+  <script src="map-data.js"></script>
+  <script src="minigames/registry.js"></script>
+  <!-- ➕ Add new mini-games here (one file each) -->
+  <script src="minigames/parrot-panic.js"></script>
+  <script src="minigames/balloon-pump.js"></script>
+  <script src="minigames/crab-hop.js"></script>
+  <script src="minigames/treasure-dial.js"></script>
+  <script src="minigames/coconut-toss.js"></script>
+  <script src="minigames/drum-beach.js"></script>
+  <script src="minigames/raft-rally.js"></script>
+  <script src="minigames/kraken-tickle.js"></script>
+  <script src="minigames/dragon-lullaby.js"></script>
+  <script src="passport.js"></script>
+  <script src="net-sync.js"></script>
+  <script src="mg-runner.js"></script>
+  <script src="ui.js"></script>
   <script src="game.js"></script>
+  <script src="main.js"></script>
+  <script>document.getElementById('howBody').innerHTML = document.getElementById('howTpl').innerHTML.replace(/<div class="info-ic">.*?<\/div><h3>.*?<\/h3>/, '');</script>
 </body>
 </html>

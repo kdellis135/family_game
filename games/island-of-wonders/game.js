@@ -1,923 +1,1084 @@
 /*
- * ISLAND OF WONDERS — game logic.
- * Content (places, cards, quiz questions, numbers) lives in board-data.js.
+ * ISLAND OF WONDERS v2 — GAME ENGINE (runs ONLY on the host, or on the single computer in local mode)
+ * ================================================================================================
+ * The engine is one long async story:  round start → every player's turn → mini-game (or boss) → repeat.
+ * Whenever it needs a decision it calls `ask({...})`, which puts a prompt into the state and waits until the
+ * right player answers from their own computer (see net-sync.js). Content lives in content-data.js and
+ * map-data.js, mini-games in minigames/.
+ *
+ * Search for:  SPACE_HANDLERS (what each space does), useItem (items), applyEffect (cards and wheels),
+ *              startRound (round events), bossFight, runMinigame, finishGame (bonus stars and awards).
  */
 (function () {
   'use strict';
+  const M = window.MAP_DATA, C = window.CONTENT, CFG = C.settings, NODES = M.nodes;
+  const SAVE_KEY = 'familyGame.islandOfWonders.save.v2';
 
-  const D = window.BOARD_DATA;
-  const C = D.settings;
-  const N = D.spaces.length;
-  const SAVE_KEY = 'familyGame.islandOfWonders.save.v1';
+  // test & debug hooks (see main.js): speed multiplier, autoplay bots, coverage counters, forced content
+  const IOW = window.IOW = window.IOW || {};
+  IOW.speed = IOW.speed || 1;
+  IOW.coverage = { spaces: {}, items: {}, events: {}, minigames: {}, cards: {}, bosses: {}, paths: {}, effects: {}, stars: {} };
 
-  const $ = s => document.querySelector(s);
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const round5 = x => Math.max(5, Math.round(x / 5) * 5);
+  let S = null;            // THE game state (plain JSON: it is sent to every computer)
+  let pend = null;         // the prompt we are waiting for
+  let mgLive = null;       // host-only data for the running mini-game
+
+  const T = ms => ms / (IOW.speed || 1);
+  const sleep = ms => new Promise(r => setTimeout(r, T(ms)));
+  const rnd = n => Math.random() * n | 0;
+  const pick = a => a[rnd(a.length)];
+  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const ITEM = id => C.items.find(i => i.id === id);
+  const mods = () => (S.event && S.event.mods) || {};
+  const pn = p => `<b style="color:${p.color}">${p.avatar} ${esc(p.name)}</b>`;
+  const coin = n => `${n} 🪙`;
+  const cover = (kind, id) => { const c = IOW.coverage[kind]; c[id] = (c[id] || 0) + 1; };
 
-  let S = null;                  // the whole game state (saved to localStorage)
-  let busy = false;              // true while dice/moves/cards are happening
-  let chosenRounds = C.roundOptions[1].rounds;
-  let rocketResolve = null;
-  let modalKeyHandler = null;
-  let lastCoins = [];
-  const decks = { surprise: [], challenge: [] };
+  const sync = () => Sync.state(S);
+  const fx = e => Sync.fx(e);
+  const snd = n => fx({ k: 'snd', n });
+  const toast = text => fx({ k: 'toast', text });
+  const banner = (icon, text, color, sub, ms) => fx({ k: 'banner', icon, text, color, sub, ms });
+  const burst = (node, icon) => fx({ k: 'burst', node, icon });
+  function log(html) { S.log.unshift(html); if (S.log.length > 7) S.log.length = 7; }
+  function status(s) { S.status = s; }
 
-  // ================================================================ helpers
-  const cur = () => S.players[S.turn];
-  const tileEl = i => document.querySelector(`.tile[data-i="${i}"]`);
-  const pname = p => `<b style="color:${p.color}">${p.avatar} ${esc(p.name)}</b>`;
-  const coin = n => `🪙 ${n}`;
-
-  function gridPos(i) {
-    if (i <= 7) return [8, 8 - i];
-    if (i <= 14) return [8 - (i - 7), 1];
-    if (i <= 21) return [1, 1 + (i - 14)];
-    return [1 + (i - 21), 8];
-  }
-
-  function drawCard(kind) {
-    const src = kind === 'surprise' ? D.surprises : D.challenges;
-    if (!decks[kind].length) decks[kind] = shuffle(src.map((_, i) => i));
-    return src[decks[kind].pop()];
-  }
-
-  function ownsSet(pi, group) {
-    return D.spaces.every((s, i) => s.group !== group || (S.owners[i] && S.owners[i].owner === pi));
-  }
-  function ownedBy(pi) { return Object.keys(S.owners).map(Number).filter(i => S.owners[i].owner === pi); }
-  function upgradeCost(i) { return round5(D.spaces[i].price * C.upgradeCost); }
-  function feeFor(i, level, owner) {
-    const sp = D.spaces[i];
-    let r = sp.price * C.rentBase * C.levelMult[level];
-    if (owner != null && ownsSet(owner, sp.group)) r *= C.setBonus;
-    return round5(r);
-  }
-  function rentOf(i) { const o = S.owners[i]; return feeFor(i, o.level, o.owner); }
-  function wonderGoal() { return C.wonderGoalPerPlayer * S.players.length; }
-  function currentWonder() { return D.wonders[S.wonder.idx % D.wonders.length]; }
-  function placesWorth(pi) {
-    return ownedBy(pi).reduce((sum, i) => sum + D.spaces[i].price + S.owners[i].level * upgradeCost(i), 0);
-  }
-  function canUpgradeNow(i) {
-    const o = S.owners[i];
-    return o && S.phase !== 'over' && o.owner === S.turn && o.level < 3 &&
-      ownsSet(S.turn, D.spaces[i].group) && (S.phase === 'roll' || S.phase === 'end');
-  }
-
-  function log(html) {
-    S.log.unshift(html);
-    S.log = S.log.slice(0, 25);
-    renderLog();
-  }
-
-  function save() { if (S && S.phase !== 'over') localStorage.setItem(SAVE_KEY, JSON.stringify(S)); }
-
-  // ================================================================ money
-  function gain(p, amt) { p.coins += amt; FX.play('coin'); renderPlayers(); }
-
-  // Pay coins to another player, the Wishing Well, or the bank (dest = null).
-  async function charge(p, amt, dest) {
-    const paid = Math.min(p.coins, amt);
-    p.coins -= paid;
-    if (dest === 'well') S.pot += paid;
-    else if (dest && typeof dest === 'object') dest.coins += paid;
-    FX.play('pay');
-    renderAll();
-    if (p.coins <= 0) await helpingHand(p);
-    return paid;
-  }
-
-  async function helpingHand(p) {
-    FX.play('card');
-    await modal({
-      icon: '🧚', color: '#ff7ad9', title: 'The Island Fairy appears!',
-      body: `<p>${pname(p)} ran out of coins!</p><p>The fairy waves her wand and gives you <b>${coin(C.helpingHand)}</b>. Nobody is ever out on Wonder Island! ✨</p>`,
-      buttons: [{ label: 'Thank you, fairy! ✨', value: 1, primary: true, cls: 'purple' }],
-    });
-    p.coins += C.helpingHand;
-    log(`🧚 The Island Fairy helped ${pname(p)} with ${coin(C.helpingHand)}`);
-    renderAll();
-  }
-
-  // ================================================================ modal
-  function modal({ icon, title, body, color, buttons, onOpen }) {
+  // ================================================================== prompts: ask() and answers
+  /*
+   * ask({ pi, style, icon, title, body, color, buttons:[{label, value, key, cls, primary, disabled, tip}],
+   *       arrows:[{node, value, label}], wheel, timer, delay, auto:{secs, value} })
+   *   pi    = which player decides (-1 = anybody)        style = 'modal' (default) | 'dock' (bar under the map)
+   *   delay = ms before buttons work (stops accidental presses)   auto = answer by itself after `secs`
+   * Resolves with the chosen value.
+   */
+  function ask(spec) {
     return new Promise(resolve => {
-      const ov = $('#modal'), card = $('#modalCard');
-      card.style.setProperty('--mc', color || '#3fa7ff');
-      card.innerHTML = `<div class="m-icon">${icon || '✨'}</div><h2>${title || ''}</h2><div class="m-body">${body || ''}</div><div class="m-btns"></div>`;
-      const box = card.querySelector('.m-btns');
-      const single = buttons.length === 1;
-      buttons.forEach(b => {
-        const el = document.createElement('button');
-        el.className = 'btn ' + (b.cls || '');
-        const hint = b.key ? b.key.toUpperCase() : (b.primary || single) ? 'Space' : '';
-        el.innerHTML = b.label + (hint ? `<kbd>${hint}</kbd>` : '');
-        el.disabled = !!b.disabled;
-        el.onclick = () => close(b.value);
-        box.appendChild(el);
-      });
-      ov.hidden = false;
-      card.classList.remove('pop'); void card.offsetWidth; card.classList.add('pop');
-      if (document.activeElement) document.activeElement.blur();
-      const cleanup = onOpen ? onOpen(card) : null;
-
-      function close(v) {
-        ov.hidden = true;
-        modalKeyHandler = null;
-        if (cleanup) cleanup();
-        FX.play('click');
-        resolve(v);
-      }
-      modalKeyHandler = e => {
-        const k = e.key.toLowerCase();
-        let b = buttons.find(x => x.key && x.key.toLowerCase() === k && !x.disabled);
-        if (!b && (k === ' ' || k === 'enter')) {
-          b = buttons.find(x => x.primary && !x.disabled) || (single && !buttons[0].disabled ? buttons[0] : null);
-        }
-        if (b) { e.preventDefault(); close(b.value); }
-      };
+      const id = (S.promptSeq = (S.promptSeq || 0) + 1);
+      const P = Object.assign({ pi: -1, style: 'modal' }, spec, { id });
+      S.prompt = P;
+      const valid = new Set([...(P.buttons || []).filter(b => !b.disabled).map(b => b.value), ...(P.arrows || []).map(a => a.value)]);
+      pend = { id, resolve, valid, timer: null };
+      if (P.auto) pend.timer = setTimeout(() => settle(id, P.auto.value), T(P.auto.secs * 1000));
+      sync();
     });
   }
-  const OK = (label = 'OK!') => [{ label, value: 1, primary: true }];
-
-  // ================================================================ setup screen
-  function showSetup() {
-    $('#setup').hidden = false; $('#game').hidden = true; $('#results').hidden = true;
-    Family.mountRosterEditor($('#roster'), { min: 2, max: 4 });
-
-    const box = $('#lengths');
-    box.innerHTML = '';
-    C.roundOptions.forEach(o => {
-      const b = document.createElement('button');
-      b.className = 'len-btn' + (o.rounds === chosenRounds ? ' sel' : '');
-      b.innerHTML = `${o.label}<small>${o.rounds} rounds · ~${Math.round(o.rounds * 3.5)} min</small>`;
-      b.onclick = () => { chosenRounds = o.rounds; FX.play('click'); showSetup(); };
-      box.appendChild(b);
-    });
-
-    let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { /* ignore */ }
-    const cb = $('#continueBtn');
-    cb.hidden = !saved;
-    if (saved) {
-      cb.innerHTML = `▶ Continue saved game <small style="opacity:.85">(round ${saved.round}/${saved.maxRounds})</small>`;
-      cb.onclick = () => { S = saved; S.phase = 'roll'; enterGame(); };
-    }
+  function settle(id, v) {
+    if (!pend || pend.id !== id) return;
+    clearTimeout(pend.timer);
+    const r = pend.resolve;
+    pend = null;
+    S.prompt = null;
+    sync();
+    r(v);
+  }
+  function ownsPlayer(from, pi) {
+    const p = S.players[pi];
+    return p && (p.device === from || (p.away && from === Net.myId));
+  }
+  function onAct(msg, from) {
+    if (!S || !pend || !S.prompt || msg.pid !== pend.id) return;
+    const P = S.prompt;
+    if (P.pi >= 0 && !ownsPlayer(from, P.pi)) return;
+    if (!pend.valid.has(msg.v)) return;
+    settle(pend.id, msg.v);
   }
 
-  function startNew() {
-    const roster = Family.activePlayers();
-    if (roster.length < 2) { FX.toast('Pick at least 2 players!'); return; }
-    S = {
-      players: roster.map(p => ({
-        name: p.name, avatar: p.avatar, color: p.color,
-        pos: 0, coins: C.startCoins, shield: 0,
-        stats: { donated: 0, kindness: 0, doubles: 0, challenges: 0, feesEarned: 0, laps: 0, upgrades: 0 },
-      })),
-      owners: {},
-      turn: 0, round: 1, maxRounds: chosenRounds,
-      pot: 0, extraRolls: 0,
-      wonder: { idx: 0, progress: 0, built: [] },
-      log: [], phase: 'roll',
-    };
-    log(`🏝️ Welcome to the Island of Wonders! First team project: <b>${currentWonder().icon} ${currentWonder().name}</b>`);
-    FX.play('buy');
-    enterGame();
+  // ================================================================== map helpers
+  function exits(id) {
+    const open = mods().open || [];
+    return (NODES[id].next || []).map(e => typeof e === 'string' ? { to: e, label: '', hint: '' } : e)
+      .filter(e => !e.when || open.includes(e.when));
   }
-
-  function enterGame() {
-    $('#setup').hidden = true; $('#results').hidden = true; $('#game').hidden = false;
-    buildBoard();
-    buildPlayerCards();
-    lastCoins = S.players.map(p => p.coins);
-    renderAll();
-    save();
-    turnBanner();
+  function dists(from) {
+    const d = { [from]: 0 }, q = [from];
+    while (q.length) { const id = q.shift(); exits(id).forEach(e => { if (d[e.to] == null) { d[e.to] = d[id] + 1; q.push(e.to); } }); }
+    return d;
   }
-
-  // ================================================================ board building & rendering
-  function buildBoard() {
-    const board = $('#board');
-    board.querySelectorAll('.tile').forEach(t => t.remove());
-    D.spaces.forEach((sp, i) => {
-      const [r, c] = gridPos(i);
-      const t = document.createElement('div');
-      t.className = `tile type-${sp.type}` + (i % 7 === 0 ? ' corner' : '');
-      t.dataset.i = i;
-      t.style.gridRow = r; t.style.gridColumn = c;
-      let inner = '';
-      if (sp.type === 'prop') {
-        t.style.setProperty('--g', D.groups[sp.group].color);
-        inner = `<div class="band"></div><div class="t-icon">${sp.icon}</div><div class="t-name">${sp.name}</div><div class="t-price">${coin(sp.price)}</div>
-                 <div class="owner"><span class="o-av"></span><span class="o-lvl"></span></div>`;
+  function reachableNodes() {
+    const open = mods().open || [];
+    return Object.keys(NODES).filter(id => NODES[id].area !== 'lagoon' || open.includes('lowtide'));
+  }
+  function moveStar(ref, near) {
+    const spots = Object.keys(NODES).filter(id => NODES[id].star && id !== S.star && !S.players.some(p => p.node === id));
+    let cands = spots;
+    if (ref) {
+      const d = dists(ref);
+      if (near) {
+        const c = spots.filter(id => d[id] >= 3 && d[id] <= 10);
+        cands = c.length ? c : spots.filter(id => d[id] != null).sort((a, b) => d[a] - d[b]).slice(0, 2);
       } else {
-        const sub = { start: `+${C.passStart} 🪙`, well: '', troll: `Toll ${C.trollToll}`, picnic: 'Treats for all', rocket: 'Fly anywhere!' }[sp.type] || '';
-        inner = `<div class="t-icon">${sp.icon}</div><div class="t-name">${sp.name}</div><div class="t-sub">${sub}</div>`;
-      }
-      t.innerHTML = inner + '<div class="tokens"></div>';
-      t.title = sp.name;
-      t.addEventListener('click', () => onTileClick(i));
-      board.appendChild(t);
-    });
-  }
-
-  function buildPlayerCards() {
-    const box = $('#players');
-    box.innerHTML = '';
-    S.players.forEach((p, i) => {
-      const el = document.createElement('div');
-      el.className = 'pcard';
-      el.id = 'pcard' + i;
-      el.style.borderColor = p.color;
-      el.innerHTML = `
-        <div class="av" style="background:${Family.lighten(p.color, .6)}">${p.avatar}</div>
-        <div class="nm">${esc(p.name)}</div>
-        <div class="coins"></div>
-        <div class="meta"></div>
-        <div class="turn-tag" style="background:${p.color}">Your turn!</div>`;
-      box.appendChild(el);
-    });
-  }
-
-  function renderPlayers() {
-    S.players.forEach((p, i) => {
-      const el = document.getElementById('pcard' + i);
-      if (!el) return;
-      el.classList.toggle('active', i === S.turn && S.phase !== 'over');
-      el.querySelector('.coins').textContent = coin(p.coins);
-      const dots = ownedBy(i).sort((a, b) => a - b)
-        .map(k => `<span class="dot" title="${D.spaces[k].name}" style="background:${D.groups[D.spaces[k].group].color}"></span>`).join('');
-      el.querySelector('.meta').innerHTML = dots + (p.shield ? `<span class="shield" title="Next visit fee is free">🍀</span>` : '');
-      const diff = p.coins - (lastCoins[i] ?? p.coins);
-      if (diff !== 0) {
-        const f = document.createElement('div');
-        f.className = 'float ' + (diff > 0 ? 'plus' : 'minus');
-        f.textContent = (diff > 0 ? '+' : '') + diff;
-        el.appendChild(f);
-        setTimeout(() => f.remove(), 1400);
-      }
-      lastCoins[i] = p.coins;
-    });
-  }
-
-  function renderTiles() {
-    D.spaces.forEach((sp, i) => {
-      const t = tileEl(i);
-      if (sp.type !== 'prop') return;
-      const o = S.owners[i];
-      t.classList.toggle('owned', !!o);
-      t.classList.toggle('can-up', !busy && !!o && canUpgradeNow(i));
-      if (o) {
-        const p = S.players[o.owner];
-        t.style.borderColor = p.color;
-        const av = t.querySelector('.o-av');
-        av.textContent = p.avatar;
-        av.style.background = Family.lighten(p.color, .55);
-        t.querySelector('.o-lvl').textContent = D.levels[o.level].icon;
-        t.title = `${sp.name} — owned by ${p.name} · visit fee ${rentOf(i)}`;
-      } else {
-        t.style.borderColor = 'transparent';
-        t.title = `${sp.name} — ${sp.price} coins`;
-      }
-    });
-  }
-
-  function renderTokens() {
-    document.querySelectorAll('.tile .tokens').forEach(t => t.innerHTML = '');
-    S.players.forEach((p, i) => {
-      const tok = document.createElement('div');
-      tok.className = 'token' + (i === S.turn ? ' cur' : '');
-      tok.style.background = p.color;
-      tok.textContent = p.avatar;
-      tok.title = p.name;
-      tileEl(p.pos).querySelector('.tokens').appendChild(tok);
-    });
-  }
-
-  function renderCenter() {
-    const p = cur();
-    const ri = $('#roundInfo');
-    ri.textContent = `Round ${Math.min(S.round, S.maxRounds)} / ${S.maxRounds}`;
-    ri.classList.toggle('last', S.round >= S.maxRounds);
-
-    const ti = $('#turnInfo');
-    ti.style.setProperty('--pc', p.color);
-    let hint = 'Press Space or click Roll!';
-    if (S.phase === 'end') hint = 'All done? Pass to the next player.';
-    if (S.phase === 'pickRocket') hint = '🚀 Click any space to fly there!';
-    if (S.phase === 'moving') hint = 'Off we go...';
-    const upgradable = ownedBy(S.turn).some(canUpgradeNow);
-    if (upgradable && (S.phase === 'roll' || S.phase === 'end')) hint += ' Tip: click your glowing ⬆ places to upgrade!';
-    ti.innerHTML = `<span class="ti-av">${p.avatar}</span><div><div class="ti-name" style="color:${p.color}">${esc(p.name)}'s turn</div><div class="ti-hint">${hint}</div></div>`;
-
-    $('#rollBtn').hidden = S.phase === 'end';
-    $('#rollBtn').disabled = busy || S.phase !== 'roll';
-    $('#endBtn').hidden = S.phase !== 'end';
-    $('#endBtn').disabled = busy;
-
-    const w = currentWonder();
-    const goal = wonderGoal();
-    const pct = Math.min(100, Math.round(S.wonder.progress / goal * 100));
-    $('#wonderBox').innerHTML = `
-      <div class="wt"><span>Team project: ${w.icon} ${w.name}</span><small>${S.wonder.progress} / ${goal}</small></div>
-      <div class="wbar"><i style="width:${pct}%"></i></div>
-      <div class="built">${S.wonder.built.length ? 'Built together: ' + S.wonder.built.join(' ') : 'Donate at 🛠️ Wonder Workshops. Everyone wins when it\'s done!'}</div>`;
-    $('#potBox').innerHTML = `<div>⛲ Wishing Well</div><div class="pot-n">${coin(S.pot)}</div>`;
-  }
-
-  function renderLog() {
-    $('#log').innerHTML = S.log.map(l => `<li>${l}</li>`).join('');
-  }
-
-  function renderAll() {
-    renderPlayers(); renderTiles(); renderTokens(); renderCenter(); renderLog();
-  }
-
-  function flashTile(i) {
-    const t = tileEl(i);
-    t.classList.remove('landed'); void t.offsetWidth; t.classList.add('landed');
-  }
-
-  async function turnBanner() {
-    const p = cur();
-    const b = $('#banner');
-    b.innerHTML = `<span class="b-av" style="background:${Family.lighten(p.color, .5)}">${p.avatar}</span><span style="color:${p.color}">${esc(p.name)}'s turn!</span>`;
-    b.classList.add('show');
-    FX.play('pop');
-    await sleep(1100);
-    b.classList.remove('show');
-  }
-
-  // ================================================================ dice & movement
-  const PIPS = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
-  function setDie(el, v) {
-    el.innerHTML = Array.from({ length: 9 }, (_, k) => `<span class="${PIPS[v].includes(k + 1) ? 'pip' : ''}"></span>`).join('');
-  }
-  const d6 = () => 1 + (Math.random() * 6 | 0);
-
-  async function animateDice() {
-    const d1 = $('#die1'), d2 = $('#die2');
-    d1.classList.add('rolling'); d2.classList.add('rolling');
-    FX.play('dice');
-    for (let k = 0; k < 9; k++) { setDie(d1, d6()); setDie(d2, d6()); await sleep(65); }
-    const a = d6(), b = d6();
-    setDie(d1, a); setDie(d2, b);
-    d1.classList.remove('rolling'); d2.classList.remove('rolling');
-    await sleep(250);
-    return [a, b];
-  }
-
-  function passStart(p) {
-    p.coins += C.passStart;
-    p.stats.laps++;
-    FX.play('coin');
-    log(`⛵ ${pname(p)} sailed past Sunny Harbor: +${coin(C.passStart)}`);
-    renderPlayers();
-  }
-
-  async function moveSteps(p, steps) {
-    const dir = steps > 0 ? 1 : -1;
-    const speed = Math.abs(steps) > 8 ? 110 : 180;
-    for (let k = 0; k < Math.abs(steps); k++) {
-      p.pos = (p.pos + dir + N) % N;
-      if (dir > 0 && p.pos === 0) passStart(p);
-      renderTokens();
-      FX.play('step');
-      await sleep(speed);
-    }
-    flashTile(p.pos);
-  }
-
-  async function moveTo(p, target) { await moveSteps(p, (target - p.pos + N) % N); }
-
-  // ================================================================ turn flow
-  async function roll() {
-    if (busy || !S || S.phase !== 'roll') return;
-    busy = true;
-    S.phase = 'moving';
-    renderAll();
-    const p = cur();
-    const [a, b] = await animateDice();
-    const dbl = a === b;
-    if (dbl) p.stats.doubles++;
-    log(`🎲 ${pname(p)} rolled ${a} + ${b} = <b>${a + b}</b>${dbl ? ' — doubles! 🎉' : ''}`);
-    await moveSteps(p, a + b);
-    await resolveSpace(p, 0);
-    if (S.phase === 'over') { busy = false; return; }
-    if (dbl && S.extraRolls < 1) {
-      S.extraRolls++;
-      S.phase = 'roll';
-      FX.toast(`Doubles! ${p.name} rolls again 🎲`);
-    } else {
-      S.phase = 'end';
-    }
-    busy = false;
-    renderAll();
-  }
-
-  function endTurn() {
-    if (busy || !S || S.phase !== 'end') return;
-    S.extraRolls = 0;
-    S.turn = (S.turn + 1) % S.players.length;
-    if (S.turn === 0) {
-      S.round++;
-      if (S.round > S.maxRounds) { finishGame(); return; }
-      if (S.round === S.maxRounds) FX.toast('🌅 Last round! Make it count!');
-      log(`🌞 Round ${S.round} begins!`);
-    }
-    S.phase = 'roll';
-    save();
-    renderAll();
-    turnBanner();
-  }
-
-  async function resolveSpace(p, depth) {
-    if (depth > 3) return;
-    const i = p.pos, sp = D.spaces[i];
-    switch (sp.type) {
-      case 'start':
-        gain(p, C.landOnStartBonus);
-        log(`⛵ ${pname(p)} landed right on Sunny Harbor: bonus +${coin(C.landOnStartBonus)}`);
-        await modal({ icon: '⛵', color: '#3fc6ff', title: 'Perfect landing!', body: `<p>Landing exactly on Sunny Harbor gives you a bonus <b>${coin(C.landOnStartBonus)}</b>!</p>`, buttons: OK('Yay!') });
-        break;
-      case 'prop': await landProp(p, i); break;
-      case 'surprise': await doSurprise(p, depth); break;
-      case 'challenge': await doChallenge(p); break;
-      case 'wonder': await doWonder(p); break;
-      case 'troll': await doTroll(p); break;
-      case 'picnic': await doPicnic(p); break;
-      case 'well': await doWell(p); break;
-      case 'rocket': await doRocket(p, depth); break;
-    }
-    renderAll();
-  }
-
-  // ---------------------------------------------------------------- places
-  async function landProp(p, i) {
-    const sp = D.spaces[i];
-    const g = D.groups[sp.group];
-    const o = S.owners[i];
-    if (!o) {
-      const can = p.coins >= sp.price;
-      const partner = D.spaces.findIndex((s, k) => k !== i && s.group === sp.group);
-      const partnerOwner = S.owners[partner] ? S.players[S.owners[partner].owner] : null;
-      const v = await modal({
-        icon: sp.icon, color: g.color, title: sp.name,
-        body: `<p>A lovely spot in <b style="color:${g.color}">${g.name}</b>!</p>
-               <p>Price: <b>${coin(sp.price)}</b> · Visitors pay you <b>${feeFor(i, 0, null)}</b>+</p>
-               <p class="hint">${partnerOwner ? `${partnerOwner.avatar} ${esc(partnerOwner.name)} owns the other ${g.name} place.` : `Own both ${g.name} places to unlock upgrades!`}</p>
-               ${can ? '' : '<p><i>Not enough coins yet. Maybe next time!</i></p>'}`,
-        buttons: [
-          { label: 'Buy it! 🏷️', key: 'b', value: 'buy', cls: 'green', primary: true, disabled: !can },
-          { label: 'Not now', key: 'n', value: 'skip', cls: 'gray', primary: !can },
-        ],
-      });
-      if (v === 'buy') {
-        p.coins -= sp.price;
-        S.owners[i] = { owner: S.turn, level: 0 };
-        FX.play('buy');
-        log(`🏷️ ${pname(p)} bought ${sp.icon} <b>${sp.name}</b>`);
-        if (ownsSet(S.turn, sp.group)) {
-          FX.confetti(1500);
-          FX.toast(`${p.avatar} ${p.name} owns all of ${g.name}! Upgrades unlocked!`);
-          log(`🎨 ${pname(p)} completed <b style="color:${g.color}">${g.name}</b>! Visit fees ×${C.setBonus}`);
-        }
-      }
-    } else if (o.owner === S.turn) {
-      if (o.level < 3) await offerUpgrade(p, i, true);
-      else {
-        gain(p, 20);
-        await modal({ icon: '🏰', color: g.color, title: 'Home sweet castle!', body: `<p>You relax at your castle and find <b>${coin(20)}</b> under the cushions.</p>`, buttons: OK() });
-      }
-    } else {
-      const owner = S.players[o.owner];
-      const fee = rentOf(i);
-      if (p.shield > 0) {
-        p.shield--;
-        FX.play('card');
-        log(`🍀 ${pname(p)} visited ${sp.name} for free with a lucky clover`);
-        await modal({ icon: '🍀', color: '#2ecc71', title: 'Lucky clover!', body: `<p>Your lucky clover makes this visit to ${pname(owner)}'s ${sp.name} <b>free</b>!</p>`, buttons: OK() });
-      } else {
-        await modal({
-          icon: sp.icon, color: owner.color, title: `Visiting ${esc(owner.name)}'s ${sp.name}`,
-          body: `<p>What a lovely visit! ${D.levels[o.level].icon}</p><p>Leave a <b>${coin(fee)}</b> visit fee for ${pname(owner)}.</p>`,
-          buttons: [{ label: `Pay ${fee} 🪙`, value: 1, primary: true }],
-        });
-        const paid = await charge(p, fee, owner);
-        owner.stats.feesEarned += paid;
-        log(`🎟️ ${pname(p)} visited ${sp.icon} ${sp.name} and paid ${pname(owner)} ${coin(paid)}`);
+        const c = spots.filter(id => d[id] >= 9);
+        if (c.length) cands = c;
       }
     }
+    if (!cands.length) cands = Object.keys(NODES).filter(id => NODES[id].star);
+    S.star = pick(cands);
+  }
+  function visit(p, id) {
+    const a = NODES[id].area;
+    if (!p.stats.areas.includes(a)) p.stats.areas.push(a);
+    if (a === 'lagoon') p.stats.lagoon = true;
+  }
+  // shuffle-bag: every entry comes once before any repeats
+  function draw(name, arr) {
+    let bag = S.bags[name];
+    if (!bag || !bag.length || bag.some(i => i >= arr.length)) bag = S.bags[name] = shuffle(arr.map((_, i) => i));
+    return arr[bag.pop()];
+  }
+  function randomItem() {
+    const tot = C.items.reduce((a, i) => a + i.weight, 0);
+    let r = Math.random() * tot;
+    for (const it of C.items) { r -= it.weight; if (r < 0) return it.id; }
+    return C.items[0].id;
   }
 
-  async function offerUpgrade(p, i, fromLanding) {
-    const sp = D.spaces[i], o = S.owners[i];
-    const g = D.groups[sp.group];
-    const cost = upgradeCost(i);
-    const next = D.levels[o.level + 1];
-    const hasSet = ownsSet(S.turn, sp.group);
-    const rows = D.levels.map((l, k) => `<tr class="${k === o.level ? 'cur' : ''}"><td>${l.icon || '⛺'} ${l.name}</td><td>visit fee ${coin(feeFor(i, k, S.turn))}</td></tr>`).join('');
-    const v = await modal({
-      icon: sp.icon, color: g.color,
-      title: fromLanding ? `Welcome home to ${sp.name}!` : `Upgrade ${sp.name}?`,
-      body: `<p>Build a ${next.icon} <b>${next.name}</b> for <b>${coin(cost)}</b>?</p><table>${rows}</table>
-             ${!hasSet && fromLanding ? '<p class="hint">Tip: own both places of a color to upgrade any time on your turn.</p>' : ''}`,
-      buttons: [
-        { label: `Upgrade ${next.icon}`, key: 'u', value: true, cls: 'green', primary: true, disabled: p.coins < cost },
-        { label: 'Not now', key: 'n', value: false, cls: 'gray', primary: p.coins < cost },
-      ],
-    });
-    if (v) {
-      p.coins -= cost;
-      o.level++;
-      p.stats.upgrades++;
-      FX.play('buy');
-      if (o.level === 3) FX.confetti(1200);
-      log(`🔨 ${pname(p)} upgraded ${sp.icon} ${sp.name} to a ${next.icon} ${next.name}`);
+  // ================================================================== coins, items, wonder
+  function giveItem(p, id, quiet) {
+    const it = ITEM(id);
+    if (p.items.length >= CFG.bagSize) {
+      p.coins += 3;
+      if (!quiet) toast(`🎒 ${p.name}'s bag is full, so ${it.icon} turned into 3 coins!`);
+      return false;
     }
-    renderAll();
+    p.items.push(id);
+    if (!quiet) { banner(it.icon, `${esc(p.name)} got ${esc(it.name)}!`, '#a66bff', esc(it.desc), 1600); snd('buy'); }
+    log(`🎁 ${pn(p)} got ${it.icon} ${esc(it.name)}`);
+    return true;
   }
-
-  // ---------------------------------------------------------------- surprises
-  async function doSurprise(p, depth) {
-    const c = drawCard('surprise');
-    FX.play('card');
-    await modal({ icon: c.icon, color: '#ff7ad9', title: 'Surprise!', body: `<p class="q">${c.text}</p>`, buttons: OK() });
-    log(`🎁 ${pname(p)}: ${c.text}`);
-    switch (c.effect) {
-      case 'coins':
-        if (c.amount >= 0) gain(p, c.amount);
-        else await charge(p, -c.amount, 'well');
-        break;
-      case 'move':
-        await moveSteps(p, c.steps);
-        await resolveSpace(p, depth + 1);
-        break;
-      case 'goto':
-        await moveTo(p, c.target);
-        await resolveSpace(p, depth + 1);
-        break;
-      case 'everyone':
-        S.players.forEach(q => q.coins += c.amount);
-        FX.play('coin');
-        break;
-      case 'collectFromEach':
-        for (const q of S.players) if (q !== p) await charge(q, c.amount, p);
-        break;
-      case 'wonder':
-        await addWonder(c.amount);
-        break;
-      case 'shield':
-        p.shield++;
-        break;
-      case 'freeUpgrade': {
-        const mine = ownedBy(S.turn).filter(i => S.owners[i].level < 3).sort((a, b) => S.owners[a].level - S.owners[b].level);
-        if (mine.length) {
-          const i = mine[0];
-          S.owners[i].level++;
-          p.stats.upgrades++;
-          FX.play('buy');
-          FX.toast(`🔨 ${D.spaces[i].name} became a ${D.levels[S.owners[i].level].name}!`);
-          log(`🔨 The beavers upgraded ${pname(p)}'s ${D.spaces[i].name}`);
-        } else {
-          gain(p, 60);
-          FX.toast('No places to upgrade yet, so the beavers gave you 60 coins!');
-        }
-        break;
-      }
-      case 'shareWithLowest': {
-        const others = S.players.filter(q => q !== p);
-        const lowest = others.reduce((a, b) => (b.coins < a.coins ? b : a));
-        const paid = await charge(p, c.amount, lowest);
-        p.stats.kindness += paid;
-        log(`💖 ${pname(p)} shared ${coin(paid)} with ${pname(lowest)}`);
-        break;
-      }
-    }
-    renderAll();
+  function useClover(p) {
+    const k = p.items.indexOf('clover');
+    if (k < 0) return false;
+    p.items.splice(k, 1);
+    p.stats.itemsUsed++;
+    cover('items', 'clover');
+    banner('🍀', 'Lucky Clover!', '#2ecc71', `It kept ${esc(p.name)} safe!`, 1400);
+    snd('card');
+    log(`🍀 ${pn(p)}'s clover kept them safe`);
+    return true;
   }
-
-  // ---------------------------------------------------------------- family challenges
-  function rewardText(c) {
-    const parts = [];
-    if (c.reward.self) parts.push(`you get ${coin(c.reward.self)}`);
-    if (c.reward.everyone) parts.push(`everyone gets ${coin(c.reward.everyone)}`);
-    if (c.wonder) parts.push(`+${c.wonder} to the team Wonder`);
-    return parts.join(', ');
-  }
-
-  async function doChallenge(p) {
-    const c = drawCard('challenge');
-    FX.play('card');
-    if (c.type === 'quiz') {
-      const v = await modal({
-        icon: c.icon, color: '#3fa7ff', title: 'Quiz Time!',
-        body: `<p>${pname(p)}, can you answer this?</p><p class="q">${c.q}</p><p class="hint">The family can give hints! 😉 · Reward: ${coin(c.reward)}</p>`,
-        buttons: c.choices.map((ch, k) => ({ label: ch, key: String(k + 1), value: k, cls: 'blue' })),
-      });
-      if (v === c.answer) {
-        FX.play('win'); FX.confetti(1200);
-        p.coins += c.reward; p.stats.challenges++;
-        log(`🧠 ${pname(p)} answered the quiz correctly: +${coin(c.reward)}`);
-        await modal({ icon: '🎉', color: '#2ecc71', title: 'Correct!', body: `<p>Brilliant! <b>+${coin(c.reward)}</b></p>`, buttons: OK('Woohoo!') });
-      } else {
-        FX.play('bad');
-        p.coins += 10;
-        log(`🤔 ${pname(p)} had a good try at the quiz (+${coin(10)})`);
-        await modal({ icon: '🤔', color: '#ffb020', title: 'Good try!', body: `<p>The answer was <b>${c.choices[c.answer]}</b>.</p><p>Here's ${coin(10)} for being brave!</p>`, buttons: OK() });
-      }
-    } else {
-      const timerHtml = c.timer
-        ? `<div class="timer"><button class="btn purple small" data-start>⏱ Start ${c.timer}s timer</button><div class="tbar"><i></i></div><b class="tnum">${c.timer}</b></div>`
-        : '';
-      const v = await modal({
-        icon: c.icon, color: '#2ecc71', title: 'Family Challenge!',
-        body: `<p class="q">${c.text}</p>${timerHtml}<p class="reward">Reward: ${rewardText(c)}</p>`,
-        buttons: [
-          { label: 'We did it! 🎉', key: 'y', value: true, cls: 'green', primary: true },
-          { label: 'Not this time', key: 'n', value: false, cls: 'gray' },
-        ],
-        onOpen: card => {
-          if (!c.timer) return null;
-          let iv = null;
-          const btn = card.querySelector('[data-start]');
-          const bar = card.querySelector('.tbar i');
-          const num = card.querySelector('.tnum');
-          btn.onclick = () => {
-            btn.disabled = true;
-            let left = c.timer;
-            FX.play('pop');
-            iv = setInterval(() => {
-              left--;
-              num.textContent = left;
-              bar.style.width = (left / c.timer * 100) + '%';
-              if (left <= 3 && left > 0) FX.play('click');
-              if (left <= 0) { clearInterval(iv); num.textContent = '⏰'; FX.play('bad'); }
-            }, 1000);
-          };
-          return () => clearInterval(iv);
-        },
-      });
-      if (v) {
-        FX.play('win'); FX.confetti(1500);
-        p.stats.challenges++;
-        if (c.reward.self) p.coins += c.reward.self;
-        if (c.reward.everyone) S.players.forEach(q => q.coins += c.reward.everyone);
-        log(`🎯 Challenge complete! ${rewardText(c)}`);
-        renderAll();
-        if (c.wonder) await addWonder(c.wonder);
-      } else {
-        p.coins += 10;
-        log(`🎯 ${pname(p)} will get the next challenge! (+${coin(10)} for trying)`);
-      }
-    }
-    renderAll();
-  }
-
-  // ---------------------------------------------------------------- team wonder
-  async function doWonder(p) {
-    const w = currentWonder();
-    const goal = wonderGoal();
-    const pct = Math.round(S.wonder.progress / goal * 100);
-    const amounts = [50, 100, 200];
-    FX.play('card');
-    const v = await modal({
-      icon: '🛠️', color: '#ffb020', title: 'Wonder Workshop',
-      body: `<p>The whole family is building the <b>${w.icon} ${w.name}</b>!</p>
-             <div class="wbar"><i style="width:${pct}%"></i></div><p>${S.wonder.progress} / ${goal}</p>
-             <p>Donate coins and the Island Bank <b>doubles</b> it! When it's finished, <b>everyone</b> gets ${coin(C.wonderReward)}.</p>`,
-      buttons: [
-        ...amounts.map((a, k) => ({ label: `Give ${a}`, key: String(k + 1), value: a, cls: 'green', disabled: p.coins < a })),
-        { label: 'Maybe later', key: '0', value: 0, cls: 'gray' },
-      ],
-    });
-    if (v > 0) {
-      p.coins -= v;
-      p.stats.donated += v;
-      FX.play('coin');
-      log(`💖 ${pname(p)} donated ${coin(v)} to the ${w.icon} ${w.name} (the bank doubled it!)`);
-      renderAll();
-      await addWonder(v * C.wonderMatch);
-    } else {
-      log(`🛠️ ${pname(p)} visited the Wonder Workshop`);
-    }
+  async function loseCoins(p, n) {
+    if (useClover(p)) { sync(); await sleep(1300); return -1; }   // -1 = the clover blocked it
+    const a = Math.min(p.coins, n);
+    p.coins -= a; S.pot += a;
+    snd('bad');
+    return a;
   }
 
   async function addWonder(amount) {
     S.wonder.progress += amount;
-    renderCenter();
-    while (S.wonder.progress >= wonderGoal()) {
-      S.wonder.progress -= wonderGoal();
-      const w = currentWonder();
+    sync();
+    while (S.wonder.progress >= S.wonderGoal) {
+      S.wonder.progress -= S.wonderGoal;
+      const w = C.wonders[S.wonder.idx % C.wonders.length];
       S.wonder.built.push(w.icon);
       S.wonder.idx++;
-      const next = currentWonder();
-      S.players.forEach(q => q.coins += C.wonderReward);
-      FX.play('win'); FX.confetti(3500);
-      log(`🎊 Teamwork! The family finished the <b>${w.icon} ${w.name}</b>! Everyone gets ${coin(C.wonderReward)}`);
-      renderAll();
-      await modal({
-        icon: w.icon, color: '#a66bff', title: `${w.name} is complete!`,
-        body: `<p>Amazing teamwork, everyone! 🎉</p><p>Every player gets <b>${coin(C.wonderReward)}</b>.</p><p class="hint">Next team project: ${next.icon} ${next.name}</p>`,
-        buttons: OK('Hooray! 🎉'),
-      });
+      const gifts = S.players.map(p => { p.coins += CFG.wonderReward; p.stats.wonders++; const id = randomItem(); giveItem(p, id, true); return ITEM(id).icon; });
+      cover('effects', 'wonderBuilt');
+      snd('win'); fx({ k: 'confetti', ms: 3500 });
+      log(`🎊 The family built the <b>${w.icon} ${esc(w.name)}</b>!`);
+      const next = C.wonders[S.wonder.idx % C.wonders.length];
+      await ask({ icon: w.icon, color: '#a66bff', title: `${esc(w.name)} is built!`,
+        body: `<p>Amazing teamwork, everyone! 🎉</p><p>Everybody gets <b>${coin(CFG.wonderReward)}</b> and a present: ${gifts.join(' ')}</p><p class="hint">Next family project: ${next.icon} ${esc(next.name)}</p>`,
+        buttons: [{ label: 'Hooray! 🎉', value: 1, primary: true, cls: 'green' }], auto: { secs: 10, value: 1 }, delay: 700 });
     }
-    renderAll();
   }
 
-  // ---------------------------------------------------------------- corners & specials
-  async function doTroll(p) {
-    const v = await modal({
-      icon: '🧌', color: '#7c9a52', title: 'Grumpy Troll Bridge',
-      body: `<p>"Nobody crosses MY bridge without paying <b>${coin(C.trollToll)}</b>!" grumbles the troll.</p>
-             <p>But trolls LOVE jokes... Tell him a joke out loud and he'll only charge <b>${coin(C.trollJokeToll)}</b>!</p>
-             <p class="hint">The coins go into the Wishing Well ⛲</p>`,
-      buttons: [
-        { label: 'I told a joke 😂', key: 'j', value: 'joke', cls: 'green', primary: true },
-        { label: `Just pay ${C.trollToll}`, key: 'p', value: 'pay', cls: 'gray' },
-      ],
-    });
-    const amt = v === 'joke' ? C.trollJokeToll : C.trollToll;
-    await charge(p, amt, 'well');
-    log(v === 'joke' ? `😂 The troll laughed at ${pname(p)}'s joke and only took ${coin(amt)}` : `🧌 ${pname(p)} paid the troll ${coin(amt)}`);
+  // ================================================================== new game / continue
+  function makePlayer(p) {
+    return {
+      id: p.id, name: p.name, avatar: p.avatar, color: p.color, device: p.device,
+      hat: Net.isMine(p) && window.Passport ? Passport.hatFor(p.name) : '',
+      node: M.start, coins: CFG.startCoins, stars: 0, items: [], trail: [], away: false, bonus: [],
+      stats: { steps: 0, mgWins: 0, mgCoins: 0, duelWins: 0, kindness: 0, itemsUsed: 0, itemsBought: 0, lucky: 0,
+        challenges: 0, quizRight: 0, bosses: [], minigames: [], areas: ['beach'], lagoon: false, wonders: 0 },
+    };
   }
 
-  async function doPicnic(p) {
-    S.players.forEach(q => q.coins += C.picnicGift);
-    FX.play('coin');
-    log(`🧺 ${pname(p)} threw a picnic! Everyone gets ${coin(C.picnicGift)}`);
-    await modal({
-      icon: '🧺', color: '#52c46b', title: 'Picnic Meadow',
-      body: `<p>${pname(p)} spreads out a giant picnic blanket and invites everyone! 🥪🍉🧃</p><p>Every player gets <b>${coin(C.picnicGift)}</b>.</p>`,
-      buttons: OK('Yum! 😋'),
-    });
+  function newGame(players, settings) {
+    const opt = CFG.roundOptions.find(o => o.id === (settings && settings.length)) || CFG.roundOptions[1];
+    const rounds = (settings && settings.rounds) || opt.rounds;
+    S = {
+      v: 2, gameId: Date.now().toString(36) + rnd(1e6).toString(36),
+      mode: Net.role === 'local' ? 'local' : 'online', settings: settings || {},
+      players: players.map(makePlayer),
+      round: 1, maxRounds: rounds, bossEvery: (settings && settings.bossEvery) || opt.bossEvery,
+      turn: 0, stage: 'roundStart', focus: 0,
+      event: null, star: null, pot: 0,
+      wonder: { idx: 0, progress: 0, built: [] }, wonderGoal: CFG.wonderGoalPerPlayer * players.length,
+      bossIdx: rnd(C.bosses.length), bags: {}, log: [], status: '',
+      prompt: null, promptSeq: 0, dice: null, moving: null, screen: 'board', mg: null, mgSeq: 0,
+      final: null, finishNow: false,
+    };
+    const d = dists(M.start);
+    const near = Object.keys(NODES).filter(id => NODES[id].star && d[id] >= 6 && d[id] <= 12);
+    S.star = pick(near.length ? near : Object.keys(NODES).filter(id => NODES[id].star));
+    log('🏝️ Welcome to the Island of Wonders! Find the ⭐ Star!');
+    run();
   }
 
-  async function doWell(p) {
-    const amt = S.pot > 0 ? S.pot : 50;
-    const fromPot = S.pot > 0;
-    S.pot = 0;
-    gain(p, amt);
-    if (amt >= 100) FX.confetti(1500);
-    log(`⛲ ${pname(p)} made a wish and got ${coin(amt)} from the Wishing Well!`);
-    await modal({
-      icon: '⛲', color: '#8f7bff', title: 'Wishing Well',
-      body: `<p>Close your eyes and make a wish... ✨</p><p>${fromPot ? 'You collect everything in the well:' : 'The well is empty, but it sparkles and gives you'} <b>${coin(amt)}</b>!</p>`,
-      buttons: OK('Wish granted! ✨'),
-    });
+  function continueGame(saved) {
+    S = saved;
+    S.prompt = null; S.dice = null; S.moving = null; S.screen = 'board'; S.mg = null; S.final = null; S.finishNow = false;
+    S.players.forEach(p => { p.device = Net.myId; p.away = false; });
+    log('▶ Welcome back! The adventure continues.');
+    run();
   }
 
-  async function doRocket(p, depth) {
-    FX.play('whoosh');
-    await modal({
-      icon: '🚀', color: '#ff7ad9', title: 'Rocket Launch!',
-      body: `<p>3... 2... 1... Blast off!</p><p>Click <b>any space</b> on the board to fly there.</p><p class="hint">Flying past Sunny Harbor still gives you ${coin(C.passStart)}.</p>`,
-      buttons: OK('Pick a space ➜'),
-    });
-    S.phase = 'pickRocket';
-    document.body.classList.add('picking');
-    renderAll();
-    const target = await new Promise(r => { rocketResolve = r; });
-    rocketResolve = null;
-    document.body.classList.remove('picking');
-    S.phase = 'moving';
-    FX.play('whoosh');
-    if (target < p.pos) passStart(p);
-    p.pos = target;
-    renderAll();
-    flashTile(target);
-    await sleep(400);
-    log(`🚀 ${pname(p)} flew to ${D.spaces[target].icon} ${D.spaces[target].name}`);
-    await resolveSpace(p, depth + 1);
+  function save() {
+    if (!S || S.mode !== 'local' || S.stage === 'over') return;
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign({}, S, { prompt: null, mg: null, dice: null, moving: null }))); } catch (e) { /* ignore */ }
+  }
+  function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.v === 2 ? s : null; } catch (e) { return null; } }
+  function clearSave() { localStorage.removeItem(SAVE_KEY); }
+
+  // ================================================================== the main story
+  async function run() {
+    try {
+      while (S.round <= S.maxRounds && !S.finishNow) {
+        if (S.stage === 'roundStart') { await startRound(); S.stage = 'turns'; S.turn = 0; save(); }
+        if (S.stage === 'turns') {
+          while (S.turn < S.players.length && !S.finishNow) { await playTurn(S.turn); S.turn++; save(); }
+          if (S.finishNow) break;
+          S.stage = 'minigame'; save();
+        }
+        if (S.stage === 'minigame') { await roundEnd(); S.round++; S.stage = 'roundStart'; save(); }
+      }
+      await finishGame();
+    } catch (e) {
+      console.error('[island] game error', e);
+      toast('Oops! Something went wrong: ' + e.message);
+    }
   }
 
-  // ---------------------------------------------------------------- tile clicks (info, upgrades, rocket)
-  const SPACE_INFO = {
-    start: `Pass it to collect ${C.passStart} coins. Land exactly on it for a bonus ${C.landOnStartBonus}!`,
-    surprise: 'Draw a surprise card! Could be treasure, a whale ride, or a sneeze...',
-    challenge: 'A real-life family challenge or quiz. Everyone can help!',
-    wonder: 'Donate coins to the team Wonder. The bank doubles it, and everyone gets a reward when it\'s built!',
-    troll: `Pay the grumpy troll ${C.trollToll}, or tell a joke to pay only ${C.trollJokeToll}. Coins go to the Wishing Well.`,
-    picnic: `Picnic for everyone! All players get ${C.picnicGift} coins.`,
-    well: 'Collect all the coins in the Wishing Well!',
-    rocket: 'Fly to ANY space you like!',
+  // ------------------------------------------------------------------ round start: event + catch-up help
+  async function startRound() {
+    S.dice = null; S.focus = 0;
+    const last = S.round >= S.maxRounds;
+    let ev = IOW.forceEvent ? C.events.find(e => e.id === IOW.forceEvent) : null;
+    if (!ev) ev = last ? C.events.find(e => e.finale) : draw('events', C.events.filter(e => !e.finale));
+    S.event = { id: ev.id, icon: ev.icon, name: ev.name, text: ev.text, color: ev.color, mods: ev.mods || {} };
+    cover('events', ev.id);
+    const boss = S.round % S.bossEvery === 0;
+    banner('🌞', `Round ${S.round}${last ? ' — the last one!' : ''}`, '#ff7a59', boss ? '👹 A boss will appear after this round!' : '', 1300);
+    snd('whoosh');
+    sync();
+    await sleep(1400);
+    snd('card');
+    await ask({ icon: ev.icon, color: ev.color, title: `${ev.name}!`,
+      body: `<p class="q">${esc(ev.text)}</p>${boss ? '<p class="hint">👹 Watch out: a boss shows up at the end of this round!</p>' : ''}`,
+      buttons: [{ label: "Let's go! ▶", value: 1, primary: true, cls: 'green' }], auto: { secs: 10, value: 1 }, delay: 500 });
+    log(`${ev.icon} Round ${S.round}: <b>${esc(ev.name)}</b>`);
+
+    if (S.event.mods.giftAll) {
+      const got = S.players.map(p => { const id = randomItem(); giveItem(p, id, true); return `${p.avatar}${ITEM(id).icon}`; });
+      banner('🎁', 'Presents for everyone!', '#ff5d73', got.join('  '), 2000);
+      snd('buy'); sync(); await sleep(2000);
+    }
+    // the Island Fairy helps whoever is behind
+    if (S.round > 1) {
+      const score = p => p.stars * 1000 + p.coins;
+      const lo = Math.min(...S.players.map(score)), hi = Math.max(...S.players.map(score));
+      if (lo < hi) {
+        const under = S.players.filter(p => score(p) === lo);
+        const byItem = S.round % 2 === 0;
+        const gifts = under.map(p => {
+          if (byItem) { const id = randomItem(); giveItem(p, id, true); return ITEM(id).icon; }
+          p.coins += CFG.underdogGift; return coin(CFG.underdogGift);
+        });
+        cover('effects', 'underdog');
+        snd('card');
+        await ask({ icon: '🧚', color: '#ff7ad9', title: 'The Island Fairy helps!',
+          body: `<p>✨ ${under.map(pn).join(' & ')} ${under.length > 1 ? 'get' : 'gets'} a little boost: <b>${gifts.join(' ')}</b></p><p class="hint">Nobody gets left behind on Wonder Island!</p>`,
+          buttons: [{ label: 'Thank you, fairy! ✨', value: 1, primary: true, cls: 'purple' }], auto: { secs: 7, value: 1 }, delay: 400 });
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ a player's turn
+  async function playTurn(pi) {
+    const p = S.players[pi];
+    S.focus = pi; S.dice = null; S.turnFx = { diceN: 0, custom: 0, magnet: 0, dueled: false };
+    status('Your turn!');
+    banner(p.avatar, `${esc(p.name)}'s turn!`, p.color, p.hat ? p.hat : '', 1100);
+    snd('pop'); sync();
+    await sleep(1000);
+    if (p.coins <= 0) await fairy(p, pi);
+
+    let usedItem = false;
+    for (;;) {
+      const btns = [{ label: '🎲 Roll!', value: 'roll', primary: true, cls: 'green' }];
+      if (!usedItem) p.items.forEach((id, k) => {
+        const it = ITEM(id);
+        if (it.use !== 'clover') btns.push({ label: `${it.icon} ${esc(it.name)}`, value: 'item:' + k, key: String(k + 1), cls: 'purple', tip: it.desc });
+      });
+      status(usedItem ? 'Now roll!' : btns.length > 1 ? 'Roll, or use an item first?' : 'Roll the dice!');
+      const v = await ask({ pi, style: 'dock', buttons: btns,
+        body: p.items.includes('clover') ? '🍀 Your clover protects you by itself.' : '' });
+      if (v === 'roll') break;
+      usedItem = true;
+      const r = await useItem(pi, +String(v).split(':')[1]);
+      if (r === 'done') { await endTurn(); return; }
+    }
+    const steps = await rollDice(pi);
+    await walk(pi, steps);
+    await land(pi, 0);
+    if (!S.turnFx.dueled) await shareDuel(pi);
+    await endTurn();
+  }
+  async function endTurn() { S.dice = null; S.moving = null; status(''); sync(); await sleep(450); }
+
+  async function fairy(p, pi) {
+    p.coins += CFG.fairyGift;
+    cover('effects', 'fairy');
+    snd('card');
+    log(`🧚 The Island Fairy gave ${pn(p)} ${coin(CFG.fairyGift)}`);
+    await ask({ pi, icon: '🧚', color: '#ff7ad9', title: 'The Island Fairy appears!',
+      body: `<p>${pn(p)} ran out of coins!</p><p>The fairy waves her wand: <b>+${coin(CFG.fairyGift)}</b>. Nobody is ever out on Wonder Island! ✨</p>`,
+      buttons: [{ label: 'Thank you! ✨', value: 1, primary: true, cls: 'purple' }], auto: { secs: 8, value: 1 }, delay: 400 });
+  }
+
+  // ------------------------------------------------------------------ items
+  async function useItem(pi, k) {
+    const p = S.players[pi];
+    const id = p.items[k];
+    const it = ITEM(id);
+    if (!it) return;
+    p.items.splice(k, 1);
+    p.stats.itemsUsed++;
+    cover('items', id);
+    log(`${it.icon} ${pn(p)} used ${esc(it.name)}`);
+    banner(it.icon, `${esc(it.name)}!`, '#a66bff', esc(it.desc), 1200);
+    snd('card'); sync();
+    await sleep(1000);
+    switch (it.use) {
+      case 'dice': S.turnFx.diceN = it.dice; break;
+      case 'magnet': S.turnFx.magnet = it.perStep; break;
+      case 'custom': {
+        S.turnFx.custom = await ask({ pi, style: 'dock', title: '🎯 Pick your number!',
+          buttons: Array.from({ length: CFG.dieMax || 6 }, (_, k) => k + 1).map(n => ({ label: String(n), value: n, key: String(n % 10), cls: 'blue' })) });
+        break;
+      }
+      case 'carpet': {
+        status('Flying to the Star!');
+        await flyTo(pi, S.star, '🧞');
+        return 'done';
+      }
+      case 'swap': {
+        const others = S.players.map((q, i) => i).filter(i => i !== pi);
+        const t = others.length === 1 ? others[0] : await ask({ pi, icon: '🐚', color: '#15c3c3', title: 'Swap with who?',
+          body: '<p>Pick a player to swap places with!</p>',
+          buttons: others.map((i, n) => ({ label: `${S.players[i].avatar} ${esc(S.players[i].name)}`, value: i, key: String(n + 1), cls: 'blue' })) });
+        const q = S.players[t];
+        [p.node, q.node] = [q.node, p.node];
+        p.trail.push(q.node); q.trail.push(p.node);
+        visit(p, p.node); visit(q, q.node);
+        snd('whoosh'); burst(p.node, '🐚'); burst(q.node, '🐚');
+        log(`🐚 ${pn(p)} swapped places with ${pn(q)}`);
+        sync(); await sleep(1000);
+        break;
+      }
+      case 'compass': {
+        moveStar(p.node, true);
+        snd('whoosh'); burst(S.star, '⭐');
+        log(`🧭 The Star flew close to ${pn(p)}!`);
+        sync(); await sleep(1200);
+        break;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ dice & walking
+  async function rollDice(pi) {
+    const p = S.players[pi], m = mods(), f = S.turnFx;
+    const n = f.custom ? 1 : (f.diceN || m.dice || 1);
+    const max = m.dieMax || CFG.dieMax || 6;
+    S.dice = { rolling: true, n, max };
+    status('Rolling…');
+    snd('dice'); sync();
+    await sleep(800);
+    const vals = f.custom ? [f.custom] : Array.from({ length: n }, () => 1 + rnd(max));
+    const extra = m.extraSteps || 0;
+    const total = vals.reduce((a, b) => a + b, 0) + extra;
+    S.dice = { rolling: false, n, vals, extra, total };
+    log(`🎲 ${pn(p)} rolled <b>${total}</b>`);
+    if (n >= 2 && vals.every(v => v === vals[0])) {
+      p.coins += 5;
+      banner('🎲', 'Doubles!', '#ff8a3d', `${esc(p.name)} gets 5 bonus coins`, 1200);
+      snd('coin');
+    }
+    sync();
+    await sleep(600);
+    return total;
+  }
+
+  async function walk(pi, steps) {
+    const p = S.players[pi], m = mods();
+    S.moving = { pi, left: steps };
+    while (S.moving && S.moving.left > 0) {
+      const ex = exits(p.node);
+      let to = ex[0].to;
+      if (ex.length > 1) {
+        status('Which way?');
+        to = await ask({ pi, style: 'dock', title: '🛤️ Which way?',
+          body: ex.map(e => `${e.label}: ${e.hint || ''}`).join(' · '),
+          buttons: ex.map((e, k) => ({ label: e.label, value: e.to, key: String(k + 1), cls: k ? 'blue' : 'green', primary: k === 0 })),
+          arrows: ex.map(e => ({ node: e.to, value: e.to, label: e.label })) });
+        cover('paths', to);
+      }
+      status(`${S.moving.left - 1} to go`);
+      p.trail.push(p.node); if (p.trail.length > 30) p.trail.shift();
+      p.node = to;
+      S.moving.left--;
+      p.stats.steps++;
+      visit(p, to);
+      const bonus = (S.turnFx.magnet || 0) + (m.stepCoins || 0);
+      if (bonus) p.coins += bonus;
+      snd('step'); sync();
+      await sleep(270);
+      if (to === S.star) await offerStar(pi);
+    }
+    S.moving = null;
+  }
+
+  async function walkBack(pi, steps) {
+    const p = S.players[pi];
+    for (let k = 0; k < steps && p.trail.length; k++) {
+      p.node = p.trail.pop();
+      snd('step'); sync();
+      await sleep(250);
+    }
+  }
+
+  async function flyTo(pi, id, icon) {
+    const p = S.players[pi];
+    p.trail.push(p.node);
+    burst(p.node, icon || '💨');
+    p.node = id;
+    visit(p, id);
+    snd('whoosh'); sync();
+    await sleep(900);
+    burst(id, icon || '✨');
+    if (id === S.star) await offerStar(pi);
+  }
+
+  // ------------------------------------------------------------------ the Star
+  async function offerStar(pi) {
+    const p = S.players[pi];
+    const cost = mods().starCost || CFG.starCost;
+    burst(p.node, '⭐');
+    if (p.coins < cost) {
+      banner('⭐', `The Star costs ${cost} coins`, '#ffb020', `${esc(p.name)} has ${p.coins}. Collect more and come back!`, 1800);
+      snd('bad'); sync();
+      await sleep(1700);
+      return;
+    }
+    const v = await ask({ pi, icon: '⭐', color: '#ffb020', title: 'You found the Star!',
+      body: `<p class="q">Buy a ⭐ for <b>${coin(cost)}</b>?</p><p class="hint">You have ${coin(p.coins)}</p>`,
+      buttons: [{ label: '⭐ Yes please!', value: 'buy', primary: true, cls: 'green', key: 'y' }, { label: 'Not now', value: 'no', cls: 'gray', key: 'n' }] });
+    if (v !== 'buy') return;
+    p.coins -= cost;
+    p.stars++;
+    cover('stars', 'bought');
+    snd('win'); fx({ k: 'confetti', ms: 2500 });
+    banner('⭐', `${esc(p.name)} got a Star!`, '#ffb020', `That makes ${p.stars}!`, 1900);
+    log(`⭐ ${pn(p)} got a Star! (${p.stars})`);
+    sync();
+    await sleep(1900);
+    moveStar(p.node, false);
+    snd('whoosh');
+    toast('⭐ The Star flew away to a new place!');
+    sync();
+    await sleep(1200);
+  }
+
+  // ------------------------------------------------------------------ landing on a space
+  async function land(pi, depth) {
+    if (depth > 3) return;
+    const p = S.players[pi], n = NODES[p.node], m = mods();
+    let type = n.type;
+    if (type === 'oops' && m.oopsToCoin) type = 'coin';
+    fx({ k: 'flash', node: p.node });
+    const t = C.spaceTypes[type];
+    if (m.fog && type !== 'start') {
+      banner(t.icon, `It's a ${esc(t.name)}!`, t.color, '🌫️ The fog clears…', 1100);
+      sync(); await sleep(1000);
+    }
+    cover('spaces', type);
+    status(t.name);
+    sync();
+    await (SPACE_HANDLERS[type] || SPACE_HANDLERS.coin)(pi, n, depth);
+    sync();
+  }
+
+  async function coinSpace(pi) {
+    const p = S.players[pi];
+    const a = CFG.coinSpace * (mods().coinMult || 1);
+    p.coins += a;
+    snd('coin'); burst(p.node, '🪙');
+    status(`+${a} coins!`);
+    log(`🪙 ${pn(p)} got ${coin(a)}`);
+    sync();
+    await sleep(900);
+  }
+
+  async function wheel(pi, slices, title, icon, color) {
+    const result = rnd(slices.length);
+    snd('card');
+    await ask({ pi, icon, color, title, wheel: { slices: slices.map(s => ({ icon: s.icon, text: s.text })), result },
+      buttons: [{ label: 'OK!', value: 1, primary: true }], delay: 2400 });
+    return slices[result];
+  }
+
+  /*
+   * SPACE_HANDLERS: what happens when you LAND on each type of space.
+   * To add a new space type: add it to spaceTypes in content-data.js, put it on the map, and add a handler here.
+   */
+  const SPACE_HANDLERS = {
+    start: coinSpace,
+    coin: coinSpace,
+
+    async oops(pi) {
+      const p = S.players[pi];
+      const want = CFG.oopsSpace * (mods().coinMult || 1);
+      const reason = pick(C.oopsReasons);
+      const lost = await loseCoins(p, want);
+      if (lost >= 0) {
+        banner('💥', reason, '#ff5d73', lost ? `−${lost} coins → ⛲ Wishing Well` : 'Phew, no coins to lose!', 1500);
+        log(`💥 ${pn(p)}: ${reason} (−${lost})`);
+        sync(); await sleep(1400);
+      }
+    },
+
+    async event(pi, n, depth) {
+      const p = S.players[pi];
+      const card = IOW.forceCard ? C.cards.find(c => c.effect === IOW.forceCard) : draw('cards', C.cards);
+      const bonus = mods().eventBonus || 0;
+      if (bonus) { p.coins += bonus; banner('🏴‍☠️', `Pirate treasure! +${bonus}`, '#3f6fd8', '', 1200); snd('coin'); sync(); await sleep(1100); }
+      cover('cards', card.effect);
+      snd('card');
+      await ask({ pi, icon: card.icon, color: '#2ecc71', title: 'Island Card!', body: `<p class="q">${esc(card.text)}</p>`,
+        buttons: [{ label: 'OK!', value: 1, primary: true }], delay: 500 });
+      log(`❓ ${pn(p)}: ${card.icon} ${esc(card.text)}`);
+      await applyEffect(pi, card, depth);
+    },
+
+    async shop(pi, n) {
+      const p = S.players[pi];
+      const mult = mods().shopMult || 1;
+      const ids = [];
+      for (let k = 0; k < 40 && ids.length < 3; k++) { const id = randomItem(); if (!ids.includes(id)) ids.push(id); }
+      const stock = ids.map(ITEM);
+      const price = it => Math.max(1, Math.round(it.price * mult));
+      const full = p.items.length >= CFG.bagSize;
+      snd('card');
+      const v = await ask({ pi, icon: '🛒', color: '#ffb020', title: n.name || 'Item Shop', wide: true,
+        body: `<div class="shop">${stock.map((it, k) => `<div class="shop-it ${p.coins < price(it) ? 'poor' : ''}"><kbd>${k + 1}</kbd><span>${it.icon}</span><b>${esc(it.name)}</b><small>${esc(it.desc)}</small><em>${price(it)} 🪙${mult < 1 ? ' 🛍️' : ''}</em></div>`).join('')}</div>
+               <p class="hint">You have ${coin(p.coins)}${full ? ' · 🎒 Your bag is full (3 items)!' : ''}</p>`,
+        buttons: [...stock.map((it, k) => ({ label: `${it.icon} Buy`, value: it.id, key: String(k + 1), cls: 'purple', disabled: full || p.coins < price(it), tip: it.desc })),
+          { label: 'No thanks', value: 'no', key: 'n', cls: 'gray', primary: true }] });
+      if (v === 'no') return;
+      const it = ITEM(v);
+      p.coins -= price(it);
+      p.stats.itemsBought++;
+      cover('effects', 'shopBuy');
+      giveItem(p, it.id);
+      log(`🛒 ${pn(p)} bought ${it.icon} ${esc(it.name)}`);
+      sync(); await sleep(1200);
+    },
+
+    async challenge(pi) {
+      const p = S.players[pi];
+      const c = draw('challenges', C.challenges);
+      cover('effects', 'challenge-' + c.type);
+      snd('card');
+      if (c.type === 'quiz') {
+        const v = await ask({ pi, icon: c.icon, color: '#3fa7ff', title: 'Quiz Time!',
+          body: `<p>${pn(p)}, can you answer this?</p><p class="q">${esc(c.q)}</p><p class="hint">The family can give hints! 😉 · Reward: ${coin(c.reward)}</p>`,
+          buttons: c.choices.map((ch, k) => ({ label: esc(ch), value: k, key: String(k + 1), cls: 'blue' })) });
+        if (v === c.answer) {
+          p.coins += c.reward; p.stats.challenges++; p.stats.quizRight++;
+          snd('win'); fx({ k: 'confetti', ms: 1200 });
+          log(`🧠 ${pn(p)} got the quiz right! +${coin(c.reward)}`);
+          await ask({ pi, icon: '🎉', color: '#2ecc71', title: 'Correct!', body: `<p>Brilliant! <b>+${coin(c.reward)}</b></p>`,
+            buttons: [{ label: 'Woohoo!', value: 1, primary: true }], auto: { secs: 6, value: 1 } });
+        } else {
+          p.coins += CFG.challengeTry;
+          snd('bad');
+          await ask({ pi, icon: '🤔', color: '#ffb020', title: 'Good try!', body: `<p>The answer was <b>${esc(c.choices[c.answer])}</b>.</p><p>Here's ${coin(CFG.challengeTry)} for being brave!</p>`,
+            buttons: [{ label: 'OK', value: 1, primary: true }], auto: { secs: 7, value: 1 } });
+        }
+      } else {
+        const r = c.reward || {};
+        const parts = [];
+        if (r.self) parts.push(`you get ${coin(r.self)}`);
+        if (r.everyone) parts.push(`everyone gets ${coin(r.everyone)}`);
+        if (c.wonder) parts.push(`+${c.wonder} to the family Wonder`);
+        const v = await ask({ pi, icon: c.icon, color: '#15c3c3', title: 'Family Challenge!',
+          body: `<p class="q">${esc(c.text)}</p><p class="hint">Reward: ${parts.join(', ')}</p>`, timer: c.timer || 0,
+          buttons: [{ label: 'We did it! 🎉', value: 'yes', key: 'y', cls: 'green', primary: true }, { label: 'Not this time', value: 'no', key: 'n', cls: 'gray' }] });
+        if (v === 'yes') {
+          p.stats.challenges++;
+          if (r.self) p.coins += r.self;
+          if (r.everyone) S.players.forEach(q => q.coins += r.everyone);
+          snd('win'); fx({ k: 'confetti', ms: 1500 });
+          log(`🎯 Challenge done! ${parts.join(', ')}`);
+          sync();
+          if (c.wonder) await addWonder(c.wonder);
+        } else {
+          p.coins += CFG.challengeTry;
+          log(`🎯 ${pn(p)} will get the next one! (+${CFG.challengeTry})`);
+        }
+      }
+    },
+
+    async duel(pi) {
+      const others = S.players.map((q, i) => i).filter(i => i !== pi);
+      const p = S.players[pi];
+      const t = others.length === 1 ? others[0] : await ask({ pi, icon: '⚔️', color: '#ff8a3d', title: 'Duel Space!',
+        body: `<p>Pick a friend for a quick duel!</p><p class="hint">Winner gets ${coin(CFG.duelWin)}, the other gets ${coin(CFG.duelLose)}. Nobody loses coins!</p>`,
+        buttons: others.map((i, n) => ({ label: `${S.players[i].avatar} ${esc(S.players[i].name)}`, value: i, key: String(n + 1), cls: 'blue', primary: n === 0 })) });
+      log(`⚔️ ${pn(p)} challenged ${pn(S.players[t])} to a duel!`);
+      await duel(pi, t);
+    },
+
+    async lucky(pi, n, depth) {
+      const p = S.players[pi];
+      p.stats.lucky++;
+      const s = await wheel(pi, C.luckyWheel, 'Lucky Wheel!', '🍀', '#2ecc71');
+      cover('effects', 'lucky:' + s.effect);
+      log(`🍀 ${pn(p)} spun: ${s.icon} ${esc(s.text)}`);
+      await applyEffect(pi, s, depth);
+    },
+
+    async whirl(pi, n, depth) {
+      const p = S.players[pi];
+      const s = await wheel(pi, C.whirlWheel, 'Whirlpool Wheel!', '🌀', '#7a6cff');
+      cover('effects', 'whirl:' + s.effect);
+      log(`🌀 ${pn(p)} spun: ${s.icon} ${esc(s.text)}`);
+      const bad = (s.effect === 'coins' && s.amount < 0) || (s.effect === 'move' && s.steps < 0) || s.effect === 'teleport';
+      if (bad && s.effect !== 'coins' && useClover(p)) { sync(); await sleep(1300); return; }
+      await applyEffect(pi, s, depth);
+    },
+
+    async item(pi) {
+      const p = S.players[pi];
+      const id = randomItem();
+      cover('effects', 'chest');
+      giveItem(p, id);
+      fx({ k: 'confetti', ms: 800 });
+      sync(); await sleep(1600);
+    },
+
+    async warp(pi, n, depth) {
+      banner('🕳️', `${n.name || 'Secret tunnel'}!`, '#a0703c', 'Zoooom!', 1100);
+      await flyTo(pi, n.warpTo, '🕳️');
+      log(`🕳️ ${pn(S.players[pi])} zoomed through the tunnel`);
+      await land(pi, depth + 1);
+    },
+
+    async rocket(pi, n, depth) {
+      const p = S.players[pi];
+      const pool = reachableNodes().filter(id => id !== p.node && NODES[id].type !== 'rocket');
+      const dests = shuffle(pool).slice(0, 3);
+      snd('whoosh');
+      const to = await ask({ pi, style: 'dock', title: '🚀 Rocket Launch! Where to?',
+        body: 'Click a glowing place on the map, or press 1, 2 or 3.',
+        buttons: dests.map((id, k) => ({ label: `${M.areas[NODES[id].area].icon} ${k + 1}`, value: id, key: String(k + 1), cls: 'blue', primary: k === 0 })),
+        arrows: dests.map((id, k) => ({ node: id, value: id, label: M.areas[NODES[id].area].name })) });
+      await flyTo(pi, to, '🚀');
+      log(`🚀 ${pn(p)} rocketed to ${M.areas[NODES[to].area].name}`);
+      await land(pi, depth + 1);
+    },
+
+    async well(pi) {
+      await collectWell(pi);
+    },
+
+    async wonder(pi) {
+      const p = S.players[pi];
+      const w = C.wonders[S.wonder.idx % C.wonders.length];
+      const amounts = [3, 6, 10];
+      snd('card');
+      const v = await ask({ pi, icon: '🛠️', color: '#ffd166', title: 'Wonder Workshop',
+        body: `<p>The family is building the <b>${w.icon} ${esc(w.name)}</b>! (${S.wonder.progress}/${S.wonderGoal})</p>
+               <div class="wbar big"><i style="width:${Math.min(100, S.wonder.progress / S.wonderGoal * 100)}%"></i></div>
+               <p>Donate coins and the island <b>doubles</b> them! When it's built, <b>everyone</b> gets ${coin(CFG.wonderReward)} and a present.</p>`,
+        buttons: [...amounts.map((a, k) => ({ label: `Give ${a} 🪙`, value: a, key: String(k + 1), cls: 'green', disabled: p.coins < a })),
+          { label: 'Maybe later', value: 0, key: 'n', cls: 'gray', primary: true }] });
+      if (v > 0) {
+        p.coins -= v;
+        p.stats.kindness += v;
+        cover('effects', 'donate');
+        snd('coin');
+        log(`💖 ${pn(p)} gave ${coin(v)} to the ${w.icon} ${esc(w.name)} (doubled!)`);
+        await addWonder(v * 2);
+      }
+    },
   };
 
-  async function onTileClick(i) {
-    if (!S) return;
-    if (S.phase === 'pickRocket') {
-      if (rocketResolve && D.spaces[i].type !== 'rocket') rocketResolve(i);
-      return;
+  async function collectWell(pi) {
+    const p = S.players[pi];
+    const amt = S.pot > 0 ? S.pot : 3;
+    const had = S.pot > 0;
+    S.pot = 0;
+    p.coins += amt;
+    cover('effects', 'well');
+    snd('coin'); if (amt >= 8) fx({ k: 'confetti', ms: 1500 });
+    log(`⛲ ${pn(p)} got ${coin(amt)} from the Wishing Well`);
+    await ask({ pi, icon: '⛲', color: '#8f7bff', title: 'Wishing Well',
+      body: `<p>Close your eyes and make a wish... ✨</p><p>${had ? 'You collect every coin in the well:' : 'The well is empty, but it sparkles and gives you'} <b>${coin(amt)}</b>!</p>`,
+      buttons: [{ label: 'Wish granted! ✨', value: 1, primary: true }], auto: { secs: 7, value: 1 }, delay: 300 });
+  }
+
+  /*
+   * applyEffect: used by Island Cards and the wheels. Effects are listed in content-data.js (cards).
+   */
+  async function applyEffect(pi, e, depth) {
+    const p = S.players[pi];
+    cover('effects', e.effect);
+    switch (e.effect) {
+      case 'coins':
+        if (e.amount >= 0) { p.coins += e.amount; snd('coin'); burst(p.node, '🪙'); }
+        else await loseCoins(p, -e.amount);
+        sync(); await sleep(800);
+        break;
+      case 'move':
+        if (e.steps > 0) { await walk(pi, e.steps); await land(pi, depth + 1); }
+        else { await walkBack(pi, -e.steps); await land(pi, depth + 1); }
+        break;
+      case 'item':
+        giveItem(p, e.item || randomItem());
+        sync(); await sleep(1400);
+        break;
+      case 'everyone':
+        S.players.forEach(q => q.coins += e.amount);
+        snd('coin'); sync(); await sleep(900);
+        break;
+      case 'giftLowest': {
+        const others = S.players.filter(q => q !== p);
+        if (!others.length) break;
+        const low = others.reduce((a, b) => (b.coins < a.coins ? b : a));
+        const give = Math.min(p.coins, e.amount);
+        p.coins -= give;
+        low.coins += give + e.amount;
+        p.stats.kindness += give + 1;
+        banner('💖', `${esc(p.name)} shared with ${esc(low.name)}!`, '#ff5d73', `${low.name} gets ${give + e.amount} coins`, 1500);
+        log(`💖 ${pn(p)} shared with ${pn(low)}`);
+        snd('coin'); sync(); await sleep(1400);
+        break;
+      }
+      case 'wonder':
+        await addWonder(e.amount);
+        break;
+      case 'starMove':
+        moveStar(null, false);
+        snd('whoosh'); burst(S.star, '⭐');
+        sync(); await sleep(1300);
+        break;
+      case 'teleport': {
+        const pool = reachableNodes().filter(id => id !== p.node);
+        await flyTo(pi, pick(pool), '🦅');
+        await land(pi, depth + 1);
+        break;
+      }
+      case 'duel': {
+        const others = S.players.map((q, i) => i).filter(i => i !== pi);
+        if (others.length) await duel(pi, pick(others));
+        break;
+      }
+      case 'well':
+        await collectWell(pi);
+        break;
+      case 'none':
+      default:
+        sync(); await sleep(600);
     }
-    if (busy || !$('#modal').hidden) return;
-    const sp = D.spaces[i];
-    FX.play('click');
-    if (sp.type !== 'prop') {
-      await modal({ icon: sp.icon, title: sp.name, body: `<p>${SPACE_INFO[sp.type]}</p>`, buttons: OK('Got it') });
-      return;
-    }
-    if (canUpgradeNow(i)) {
-      busy = true;
-      await offerUpgrade(cur(), i, false);
-      busy = false;
-      save();
-      renderAll();
-      return;
-    }
-    const g = D.groups[sp.group];
-    const o = S.owners[i];
-    const ownerTxt = o ? `Owned by ${pname(S.players[o.owner])} · ${D.levels[o.level].icon || '⛺'} ${D.levels[o.level].name}` : `For sale: <b>${coin(sp.price)}</b>`;
-    const rows = D.levels.map((l, k) => `<tr class="${o && k === o.level ? 'cur' : ''}"><td>${l.icon || '⛺'} ${l.name}</td><td>visit fee ${coin(feeFor(i, k, o ? o.owner : null))}</td></tr>`).join('');
-    await modal({
-      icon: sp.icon, color: g.color, title: sp.name,
-      body: `<p><b style="color:${g.color}">${g.name}</b></p><p>${ownerTxt}</p><table>${rows}</table>
-             <p class="hint">Owning both ${g.name} places multiplies fees by ${C.setBonus} and lets the owner upgrade any time on their turn.</p>`,
-      buttons: OK('Got it'),
+  }
+
+  // ------------------------------------------------------------------ duels
+  async function shareDuel(pi) {
+    const p = S.players[pi];
+    if (NODES[p.node].type === 'duel') return;
+    const others = S.players.map((q, i) => i).filter(i => i !== pi && S.players[i].node === p.node);
+    if (!others.length || S.duelRound === S.round) return;   // at most one of these per round keeps things moving
+    const v = await ask({ pi, icon: '⚔️', color: '#ff8a3d', title: 'Friendly duel?',
+      body: `<p>You landed next to ${others.map(i => pn(S.players[i])).join(' & ')}!</p><p>Want a quick duel? Winner gets ${coin(CFG.duelWin)}, the other gets ${coin(CFG.duelLose)}.</p>`,
+      buttons: [...others.map((i, n) => ({ label: `⚔️ vs ${S.players[i].avatar}`, value: i, key: String(n + 1), cls: 'green', primary: n === 0 })),
+        { label: 'No thanks', value: -1, key: 'n', cls: 'gray' }] });
+    if (v >= 0) await duel(pi, v);
+  }
+
+  async function duel(a, b) {
+    if (S.turnFx) S.turnFx.dueled = true;
+    S.duelRound = S.round;
+    const pool = MiniGames.duelPool();
+    const def = (IOW.forceDuel && MiniGames.byId[IOW.forceDuel]) || draw('duels', pool);
+    banner('⚔️', 'Friendly Duel!', '#ff8a3d', `${esc(S.players[a].name)} vs ${esc(S.players[b].name)}`, 1400);
+    snd('whoosh'); sync();
+    await sleep(1400);
+    const r = await runMinigame({ id: def.id, mode: 'duel', slots: [a, b] });
+    await mgResults(def, [a, b], r, 'duel');
+  }
+
+  // ------------------------------------------------------------------ end of round: mini-game or boss
+  async function roundEnd() {
+    const boss = S.round % S.bossEvery === 0;
+    if (boss) await bossFight(); else await roundMinigame();
+    if (mods().extraMinigame) await roundMinigame();
+  }
+
+  async function roundMinigame() {
+    const pool = MiniGames.roundPool();
+    const def = (IOW.forceMg && MiniGames.byId[IOW.forceMg]) || draw('mg', pool);
+    S.focus = -1;
+    banner('🎮', 'Mini-game time!', '#a66bff', `${def.icon} ${esc(def.name)}`, 1400);
+    snd('whoosh'); sync();
+    await sleep(1500);
+    const slots = S.players.map((p, i) => i);
+    const mode = def.kind === 'coop' ? 'coop' : 'ffa';
+    const r = await runMinigame({ id: def.id, mode, slots });
+    await mgResults(def, slots, r, mode);
+  }
+
+  async function bossFight() {
+    const boss = (IOW.forceBoss && C.bosses.find(b => b.id === IOW.forceBoss)) || C.bosses[S.bossIdx % C.bosses.length];
+    S.bossIdx++;
+    S.focus = -1;
+    snd('bad');
+    banner(boss.icon, `${esc(boss.name)}!`, boss.color, 'BOSS BATTLE', 1500);
+    sync();
+    await sleep(1600);
+    await ask({ icon: boss.icon, color: boss.color, title: `👹 ${esc(boss.name)}!`,
+      body: `<p class="q">${esc(boss.intro)}</p><p class="hint">🤝 Team game! The whole family wins or loses together.</p>`,
+      buttons: [{ label: "Let's do it! 💪", value: 1, primary: true, cls: 'green' }], auto: { secs: 12, value: 1 }, delay: 800 });
+    const slots = S.players.map((p, i) => i);
+    const r = await runMinigame({ id: boss.game, mode: 'coop', slots, boss });
+    cover('bosses', boss.id + (r.win ? ':win' : ':lose'));
+    const mult = mods().mgMult || 1;
+    const coins = (r.win ? CFG.boss.winCoins : CFG.boss.loseCoins) * mult;
+    const gifts = [];
+    S.players.forEach(p => {
+      p.coins += coins; p.stats.mgCoins += coins;
+      if (r.win) { if (!p.stats.bosses.includes(boss.id)) p.stats.bosses.push(boss.id); const id = randomItem(); giveItem(p, id, true); gifts.push(ITEM(id).icon); }
+    });
+    S.mg.phase = 'results';
+    if (r.win) { snd('win'); fx({ k: 'confetti', ms: 3500 }); } else snd('pay');
+    log(r.win ? `${boss.icon} The family beat the ${esc(boss.name)}!` : `${boss.icon} The ${esc(boss.name)} got away`);
+    await ask({ icon: r.win ? '🏆' : boss.icon, color: r.win ? '#2ecc71' : boss.color, title: r.win ? 'You did it, team!' : 'Nice try, team!',
+      body: `<p class="q">${esc(r.text || '')}</p><p>${esc(r.win ? boss.win : boss.lose)}</p>
+             <p>Everyone gets <b>${coin(coins)}</b>${r.win ? ` and a present: ${gifts.join(' ')}` : ''}${r.win ? ` · ${CFG.boss.winWonder} for the family Wonder!` : ''}</p>`,
+      buttons: [{ label: 'Continue ▶', value: 1, primary: true, cls: 'green' }], auto: { secs: 14, value: 1 }, delay: 1500 });
+    S.screen = 'board'; S.mg = null; sync();
+    if (r.win) await addWonder(CFG.boss.winWonder);
+  }
+
+  // ------------------------------------------------------------------ running a mini-game (host simulation)
+  async function runMinigame({ id, mode, slots, boss }) {
+    const def = MiniGames.byId[id];
+    cover('minigames', id + (mode === 'duel' ? ' (duel)' : ''));
+    slots.forEach(pi => { const st = S.players[pi].stats; if (!st.minigames.includes(id)) st.minigames.push(id); });
+    S.screen = 'mg'; S.dice = null; S.moving = null;
+    S.mg = { seq: ++S.mgSeq, id, mode, slots, boss: boss ? { id: boss.id, name: boss.name, icon: boss.icon } : null,
+      phase: 'intro', ready: slots.map(pi => !!S.players[pi].away), introSecs: 15, st: null };
+    mgLive = { def, down: slots.map(() => false), botDown: slots.map(() => false), readyDone: null };
+    status(''); sync();
+    await new Promise(res => {
+      mgLive.readyDone = res;
+      mgLive.readyTimer = setTimeout(res, T(S.mg.introSecs * 1000));
+      if (S.mg.ready.every(Boolean)) res();
+    });
+    clearTimeout(mgLive.readyTimer);
+    S.mg.phase = 'count'; sync();
+    await sleep(2150);
+    let st;
+    try {
+      st = def.init({ n: slots.length, players: slots.map(pi => ({ name: S.players[pi].name, avatar: S.players[pi].avatar, color: S.players[pi].color })), mode, boss: !!boss });
+    } catch (e) { console.error('[minigame init]', id, e); st = { over: true }; }
+    st.t = 0; st.fx = st.fx || []; st.fxId = st.fxId || 0;
+    S.mg.st = st; S.mg.phase = 'play'; sync();
+    await simulate(def, st);
+    S.mg.phase = 'done'; sync();
+    await sleep(1100);
+    let r;
+    try { r = def.result(st); } catch (e) { console.error('[minigame result]', id, e); r = null; }
+    if (!r) r = def.kind === 'coop' ? { win: false, text: '' } : { scores: slots.map(() => 0) };
+    mgLive = null;
+    return r;
+  }
+
+  function safeInput(def, st, s, down) { try { def.input(st, s, down); } catch (e) { console.error('[minigame input]', def.id, e); } }
+
+  function simulate(def, st) {
+    return new Promise(res => {
+      let last = performance.now(), lastB = 0;
+      const iv = setInterval(() => {
+        const now = performance.now();
+        let rem = Math.min(0.06, (now - last) / 1000) * (IOW.speed || 1);
+        last = now;
+        while (rem > 1e-6 && !st.over) {
+          const h = Math.min(rem, 1 / 60);
+          rem -= h;
+          st.t += h;
+          S.mg.slots.forEach((pi, s) => {
+            if (!S.players[pi].away) return;
+            let want;
+            try { want = def.bot ? !!def.bot(st, s) : Math.random() < 0.3; } catch (e) { want = false; }
+            if (want !== mgLive.botDown[s]) { mgLive.botDown[s] = want; safeInput(def, st, s, want); }
+          });
+          try { def.tick(st, h); } catch (e) { console.error('[minigame tick]', def.id, e); st.over = true; }
+          if (st.t > def.maxTime) st.over = true;
+        }
+        if (now - lastB >= 50 || st.over) { lastB = now; Sync.mg(S.mg.seq, st); }
+        if (st.over) { clearInterval(iv); res(); }
+      }, 1000 / 60);
     });
   }
 
-  // ================================================================ end of game
-  const AWARDS = [
-    { icon: '💖', title: 'Kindest Heart', desc: 'Gave the most to the team & friends', val: p => p.stats.donated + p.stats.kindness },
-    { icon: '🎯', title: 'Challenge Hero', desc: 'Won the most family challenges', val: p => p.stats.challenges },
-    { icon: '🏗️', title: 'Master Builder', desc: 'Built the most upgrades', val: p => p.stats.upgrades },
-    { icon: '🗺️', title: 'Land Explorer', desc: 'Collected the most places', val: (p, i) => ownedBy(i).length },
-    { icon: '🏨', title: 'Popular Host', desc: 'Welcomed the most visitors', val: p => p.stats.feesEarned },
-    { icon: '🎲', title: 'Lucky Roller', desc: 'Rolled the most doubles', val: p => p.stats.doubles },
-    { icon: '⛵', title: 'Island Sailor', desc: 'Sailed around the island the most', val: p => p.stats.laps },
-  ];
-
-  async function confirmFinish() {
-    if (busy || !$('#modal').hidden) return;
-    const v = await modal({
-      icon: '🏁', color: '#8c97b0', title: 'Finish the game now?',
-      body: '<p>We\'ll count everyone\'s treasure and hand out the awards.</p>',
-      buttons: [{ label: 'Yes, finish!', key: 'y', value: true, cls: 'green' }, { label: 'Keep playing', key: 'n', value: false, cls: 'gray', primary: true }],
-    });
-    if (v) finishGame();
+  function onKey(msg, from) {
+    if (!S || !S.mg || !mgLive) return;
+    const pi = msg.pi, p = S.players[pi];
+    if (!p || p.device !== from || p.away) return;
+    const s = S.mg.slots.indexOf(pi);
+    if (s < 0) return;
+    if (S.mg.phase === 'intro') {
+      if (msg.d && !S.mg.ready[s]) {
+        S.mg.ready[s] = true;
+        sync();
+        if (S.mg.ready.every(Boolean) && mgLive.readyDone) mgLive.readyDone();
+      }
+      return;
+    }
+    if (S.mg.phase === 'play' && S.mg.st) {
+      const d = !!msg.d;
+      if (mgLive.down[s] === d) return;
+      mgLive.down[s] = d;
+      safeInput(mgLive.def, S.mg.st, s, d);
+    }
   }
 
-  function finishGame() {
-    S.phase = 'over';
-    localStorage.removeItem(SAVE_KEY);
-    const rows = S.players.map((p, i) => ({ p, i, places: placesWorth(i), total: p.coins + placesWorth(i), awards: [] }));
-    const sorted = [...rows].sort((a, b) => b.total - a.total);
-    sorted[0].awards.push({ icon: '🏆', title: 'Treasure Champion', desc: 'Most treasure on the island' });
+  // results + prizes for ffa / duel / co-op mini-games (bosses have their own, see bossFight)
+  async function mgResults(def, slots, r, mode) {
+    const mult = mode === 'duel' ? 1 : (mods().mgMult || 1);
+    let body, title, icon = def.icon, color = '#a66bff';
+    if (mode === 'coop') {
+      const c = (r.win ? CFG.coopWin : CFG.coopLose) * mult;
+      slots.forEach(pi => { const p = S.players[pi]; p.coins += c; p.stats.mgCoins += c; if (r.win) p.stats.mgWins++; });
+      title = r.win ? 'Team win! 🎉' : 'Good teamwork!';
+      icon = r.win ? '🏆' : def.icon;
+      color = r.win ? '#2ecc71' : '#ffb020';
+      body = `<p class="q">${esc(r.text || '')}</p><p>Everyone gets <b>${coin(c)}</b>${r.win ? ' and +5 for the family Wonder!' : ''}</p>`;
+      if (r.win) { snd('win'); fx({ k: 'confetti', ms: 2500 }); } else snd('pay');
+    } else {
+      const sc = r.scores || slots.map(() => 0);
+      const ranks = sc.map(x => sc.filter(y => y > x).length);
+      const prize = rk => mode === 'duel' ? (rk === 0 ? CFG.duelWin : CFG.duelLose) : (CFG.mgPrizes[rk] != null ? CFG.mgPrizes[rk] : CFG.mgPrizes[CFG.mgPrizes.length - 1]) * mult;
+      const rows = slots.map((pi, s) => ({ pi, s, rk: ranks[s], c: prize(ranks[s]), label: (r.labels && r.labels[s]) || '' })).sort((x, y) => x.rk - y.rk);
+      rows.forEach(row => {
+        const p = S.players[row.pi];
+        p.coins += row.c; p.stats.mgCoins += row.c;
+        if (row.rk === 0) { if (mode === 'duel') p.stats.duelWins++; else p.stats.mgWins++; }
+      });
+      const winners = rows.filter(x => x.rk === 0).map(x => S.players[x.pi]);
+      title = winners.length > 1 ? "It's a tie!" : `${esc(winners[0].name)} wins!`;
+      icon = winners.length > 1 ? '🤝' : winners[0].avatar;
+      color = winners.length > 1 ? '#a66bff' : winners[0].color;
+      body = `<table class="mg-res">${rows.map(x => { const p = S.players[x.pi]; return `<tr><td class="medal">${['🥇', '🥈', '🥉', '🎖️'][x.rk]}</td><td>${pn(p)}</td><td class="lbl">${esc(x.label)}</td><td class="won">+${coin(x.c)}</td></tr>`; }).join('')}</table>
+        ${mult > 1 ? '<p class="hint">🌈 Prizes doubled today!</p>' : ''}`;
+      snd('win'); fx({ k: 'confetti', ms: 1800 });
+      log(`🎮 ${def.icon} ${esc(def.name)}: ${winners.map(pn).join(' & ')} won!`);
+    }
+    if (S.mg) S.mg.phase = 'results';
+    await ask({ icon, color, title, body, buttons: [{ label: 'Continue ▶', value: 1, primary: true, cls: 'green' }], auto: { secs: 12, value: 1 }, delay: 1500 });
+    S.screen = 'board'; S.mg = null; sync();
+    if (mode === 'coop' && r.win) await addWonder(5);
+  }
 
-    // Hand out awards so that as many different players as possible get one.
-    AWARDS.forEach(a => {
-      const candidates = rows.filter(r => r.awards.length === 0);
-      const pool = candidates.length ? candidates : [];
-      let best = null, bestVal = 0;
-      pool.forEach(r => { const v = a.val(r.p, r.i); if (v > bestVal) { bestVal = v; best = r; } });
+  // ================================================================== end of the game
+  async function finishGame() {
+    S.stage = 'bonus'; S.focus = -1; S.dice = null;
+    S.screen = 'board'; S.mg = null;
+    banner('🏁', 'The adventure is over!', '#ff7a59', 'Time for Bonus Stars…', 1600);
+    snd('whoosh'); sync();
+    await sleep(1700);
+    const val = (p, stat) => stat === 'coins' ? p.coins : (p.stats[stat] || 0);
+    const bonus = shuffle(C.bonusStars.slice()).slice(0, 2);
+    for (const b of bonus) {
+      const vals = S.players.map(p => val(p, b.stat));
+      const max = Math.max(...vals);
+      const winners = max > 0 ? S.players.filter((p, i) => vals[i] === max) : [];
+      winners.forEach(p => { p.stars++; p.bonus.push({ icon: b.icon, name: b.name }); });
+      cover('effects', 'bonus:' + b.id);
+      snd(winners.length ? 'win' : 'card');
+      await ask({ icon: b.icon, color: '#ffb020', title: `Bonus Star: ${esc(b.name)}`,
+        body: `<p>${esc(b.desc)}…</p><p class="q">${winners.length ? winners.map(pn).join(' & ') + ' +1 ⭐' : 'Nobody this time!'}</p>`,
+        buttons: [{ label: 'Wow! ⭐', value: 1, primary: true }], auto: { secs: 9, value: 1 }, delay: 900 });
+    }
+    // places: most stars, then coins
+    const score = p => p.stars * 10000 + p.coins;
+    const rows = S.players.map((p, i) => ({ pi: i, stars: p.stars, coins: p.coins, place: S.players.filter(q => score(q) > score(p)).length, awards: [], bonus: p.bonus }));
+    rows.sort((a, b) => a.place - b.place);
+    rows.filter(r => r.place === 0).forEach(r => r.awards.push({ icon: '🏆', title: 'Treasure Champion', desc: 'Most stars on the island!' }));
+    // hand out awards so that as many different players as possible get one
+    shuffle(C.awards.slice()).forEach(a => {
+      let best = null, bv = 0;
+      rows.filter(r => !r.awards.length).forEach(r => { const v = val(S.players[r.pi], a.stat); if (v > bv) { bv = v; best = r; } });
       if (best) best.awards.push(a);
     });
     rows.forEach(r => { if (!r.awards.length) r.awards.push({ icon: '🌟', title: 'Super Sport', desc: 'Played with a big smile!' }); });
-
-    $('#game').hidden = true;
-    $('#results').hidden = false;
+    rows.forEach(r => {
+      const p = S.players[r.pi], s = p.stats;
+      r.g = { stars: p.stars, coins: p.coins, mgWins: s.mgWins, mgCoins: s.mgCoins, duelWins: s.duelWins, steps: s.steps, kindness: s.kindness,
+        itemsUsed: s.itemsUsed, itemsBought: s.itemsBought, lucky: s.lucky, challenges: s.challenges, quizRight: s.quizRight,
+        areas: s.areas.length, lagoon: s.lagoon, champion: r.place === 0, bosses: s.bosses.slice(), wonders: s.wonders, minigames: s.minigames.slice() };
+    });
     const built = S.wonder.built;
-    $('#teamSummary').innerHTML = built.length
-      ? `Together, your family built <b>${built.length}</b> Wonder${built.length > 1 ? 's' : ''}: <span style="font-size:1.6rem">${built.join(' ')}</span> Great teamwork!`
-      : `The ${currentWonder().icon} ${currentWonder().name} was ${Math.round(S.wonder.progress / wonderGoal() * 100)}% built. Next time, let's finish it together!`;
-    $('#resultList').innerHTML = sorted.map((r, k) => `
-      <div class="rcard" style="--pc:${r.p.color}; animation-delay:${k * .15}s">
-        <div class="r-av" style="background:${Family.lighten(r.p.color, .6)}">${k === 0 ? '<span class="crown">👑</span>' : ''}${r.p.avatar}</div>
-        <div>
-          <div class="r-name" style="color:${r.p.color}">${esc(r.p.name)}</div>
-          <div class="r-detail">${coin(r.p.coins)} coins + 🏠 ${r.places} in places</div>
-          <div class="awards">${r.awards.map(a => `<div class="award">${a.icon} ${a.title}<small>${a.desc}</small></div>`).join('')}</div>
-        </div>
-        <div class="r-total">${coin(r.total)}<small>treasure</small></div>
-      </div>`).join('');
-    FX.play('win');
-    FX.confetti(5000);
-    window.scrollTo(0, 0);
+    const bosses = [...new Set(S.players.flatMap(p => p.stats.bosses))].map(id => C.bosses.find(b => b.id === id).icon);
+    const team = [
+      built.length ? `Together you built <b>${built.length}</b> Wonder${built.length > 1 ? 's' : ''}: <span class="big-emo">${built.join(' ')}</span>` : `The family Wonder was ${Math.round(S.wonder.progress / S.wonderGoal * 100)}% built. Next time!`,
+      bosses.length ? `You beat: <span class="big-emo">${bosses.join(' ')}</span>` : '',
+    ].filter(Boolean).join(' · ');
+    S.final = { gameId: S.gameId, rows, team };
+    S.stage = 'over'; S.screen = 'results'; S.prompt = null;
+    clearSave();
+    sync();
   }
 
-  // ================================================================ input
-  document.addEventListener('keydown', e => {
-    if (/input|textarea/i.test(e.target.tagName)) return;
-    if (!$('#modal').hidden && modalKeyHandler) { modalKeyHandler(e); return; }
-    if (!S || $('#game').hidden) return;
-    if (e.key === ' ' || e.key === 'Enter') {
-      e.preventDefault();
-      if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
-      if (S.phase === 'roll') roll();
-      else if (S.phase === 'end') endTurn();
+  // ================================================================== network events
+  function onHello(msg, from) {
+    if (!S) return;
+    Object.entries(msg.hats || {}).forEach(([id, hat]) => {
+      const p = S.players.find(q => q.id === id && q.device === from);
+      if (p && C.hats.some(h => h.icon === hat)) p.hat = hat;
+    });
+    sync();
+  }
+  function onPeerLeave(id) {
+    if (!S) return;
+    const gone = S.players.filter(p => p.device === id && !p.away);
+    if (!gone.length) return;
+    gone.forEach(p => { p.away = true; });
+    const names = gone.map(p => p.avatar + ' ' + p.name).join(' & ');
+    toast(`📡 ${names} disconnected. This computer will play for them.`);
+    log(`📡 ${gone.map(pn).join(' & ')} disconnected: the host plays for them now`);
+    if (S.mg && S.mg.phase === 'intro') {
+      S.mg.slots.forEach((pi, s) => { if (S.players[pi].away) S.mg.ready[s] = true; });
+      if (S.mg.ready.every(Boolean) && mgLive && mgLive.readyDone) mgLive.readyDone();
     }
-  });
+    sync();
+  }
 
-  $('#rollBtn').addEventListener('click', e => { e.currentTarget.blur(); roll(); });
-  $('#endBtn').addEventListener('click', e => { e.currentTarget.blur(); endTurn(); });
-  $('#startBtn').addEventListener('click', startNew);
-  $('#quitBtn').addEventListener('click', confirmFinish);
-  $('#againBtn').addEventListener('click', () => { S = null; showSetup(); });
-
-  setDie($('#die1'), 5);
-  setDie($('#die2'), 3);
-  FX.mountMuteButton();
-  showSetup();
+  window.Game = {
+    newGame, continueGame, loadSave, clearSave,
+    handlers: { act: onAct, key: onKey, hello: onHello, peerLeave: onPeerLeave },
+    finishNow() { if (S && S.stage !== 'over') { S.finishNow = true; toast('🏁 The game will end after this turn.'); } },
+    get state() { return S; },
+    again() {
+      if (!S) return;
+      const players = S.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color, device: p.away ? Net.myId : p.device }));
+      const hats = {}; S.players.forEach(p => { hats[p.id] = p.hat; });
+      newGame(players, S.settings);
+      S.players.forEach(p => { if (hats[p.id]) p.hat = hats[p.id]; });
+    },
+  };
 })();
