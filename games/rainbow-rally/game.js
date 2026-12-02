@@ -186,9 +186,15 @@
     }
     g.lineJoin = g.lineCap = 'round';
     trackPath(g, tr);
+    // candy-striped rail at the edge of the grass strip (the physics wall is tr.wall)
+    const RAIL = 15;
     if (C.glow) { g.shadowColor = C.wall; g.shadowBlur = 40; }
-    g.strokeStyle = C.wall; g.lineWidth = tr.wall * 2 + 16; g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = (tr.wall + RAIL + 7) * 2; g.stroke();   // soft shadow
     g.shadowBlur = 0;
+    g.strokeStyle = darker(C.wall, .2); g.lineWidth = (tr.wall + RAIL + 3) * 2; g.stroke();  // outline
+    g.strokeStyle = C.curbB; g.lineWidth = (tr.wall + RAIL) * 2; g.stroke();
+    g.lineCap = 'butt'; g.setLineDash([26, 26]); g.strokeStyle = C.curbA; g.stroke(); g.setLineDash([]); g.lineCap = 'round';
+    g.strokeStyle = darker(C.wall, .2); g.lineWidth = tr.wall * 2 + 4; g.stroke();             // inner edge line
     g.strokeStyle = C.shoulder; g.lineWidth = tr.wall * 2; g.stroke();
     g.strokeStyle = C.curbB; g.lineWidth = tr.hw * 2 + 18; g.stroke();
     g.setLineDash([30, 30]); g.strokeStyle = C.curbA; g.stroke(); g.setLineDash([]);
@@ -209,7 +215,7 @@
     const items = [];
     for (let k = 0, tries = 0; k < def.decorCount && tries < def.decorCount * 12; tries++) {
       const x = tr.minX + r() * w, y = tr.minY + r() * h, size = def.decorSize * (.75 + r() * .6);
-      if (locate(tr, x, y).d < tr.wall + size * .7) continue;
+      if (locate(tr, x, y).d < tr.wall + 20 + size * .7) continue;
       items.push({ x, y, size, e: def.decor[Math.floor(r() * def.decor.length)] }); k++;
     }
     items.sort((a, b) => a.y - b.y).forEach(it => {
@@ -434,28 +440,47 @@
     c.boost = Math.max(0, c.boost - dt); c.shield = Math.max(0, c.shield - dt); c.ghost = Math.max(0, c.ghost - dt);
     c.padCd -= dt; c.slipCd -= dt; c.bumpCd -= dt;
 
-    let up = false, down = false, steerIn = 0;
+    let up = false, down = false, steerIn = 0, analog = false;
     if (racing && c.spin <= 0 && inp) {
       up = !!inp.u; down = !!inp.d;
-      steerIn = inp.s ? clamp(inp.s, -1, 1) : (inp.r ? 1 : 0) - (inp.l ? 1 : 0);
+      analog = !!inp.s;
+      steerIn = analog ? clamp(inp.s, -1, 1) : (inp.r ? 1 : 0) - (inp.l ? 1 : 0);
     }
-    c.steer += (steerIn - c.steer) * Math.min(1, dt * 11);
+    // Steering builds up smoothly while a key is held and eases back to straight on release,
+    // so a quick tap only nudges the car. (Gamepad sticks and robots follow a bit faster.)
+    if (steerIn * c.steer < 0 || Math.abs(steerIn) < Math.abs(c.steer)) {
+      const tgt = steerIn * c.steer < 0 ? 0 : steerIn, r = T.steerReturn * dt;
+      c.steer = clamp(tgt, c.steer - r, c.steer + r);
+    } else {
+      const r = (analog ? T.steerAnalogRate : 1 / T.steerRampTime) * dt;
+      c.steer = clamp(steerIn, c.steer - r, c.steer + r);
+    }
+    const steerEff = c.steer * (.4 + .6 * Math.abs(c.steer));   // extra gentle for small amounts
 
     let fx = Math.cos(c.a), fy = Math.sin(c.a);
     let vf = c.vx * fx + c.vy * fy;
     const turnScale = clamp(Math.abs(vf) / T.turnFullSpeed, 0, 1) * (vf >= 0 ? 1 : -1);
-    const drifting = racing && c.spin <= 0 && Math.abs(c.steer) > .6 && vf > T.driftMinSpeed * T.maxSpeed;
-    c.a = wrapAng(c.a + c.steer * T.turnRate * turnScale * (drifting ? 1.12 : 1) * dt);
+    const speedFrac = clamp(Math.abs(vf) / T.maxSpeed, 0, 1.3);
+    const turnRate = T.turnRate * Math.max(.4, 1 - (1 - T.turnRateTop) * speedFrac);   // calmer steering when fast
+    const drifting = racing && c.spin <= 0 && Math.abs(c.steer) > .75 && vf > T.driftMinSpeed * T.maxSpeed;
+    c.a = wrapAng(c.a + steerEff * turnRate * turnScale * (drifting ? T.driftTurn : 1) * dt);
+    // Track assist: with no steer key held, gently point the car along the road.
+    if (racing && steerIn === 0 && c.spin <= 0 && T.trackAssist > 0 && c.human && !c.robot && !c.finished && vf > 60) {
+      const p = sampleAt(tr, c.s + 110 + vf * .15), lane = clamp(c.lat, -tr.hw * .6, tr.hw * .6);
+      const diff = wrapAng(Math.atan2(p.y + p.tx * lane - c.y, p.x - p.ty * lane - c.x) - c.a);
+      if (Math.abs(diff) < .9) c.a = wrapAng(c.a + diff * (1 - Math.exp(-T.trackAssist * dt)));
+    }
     fx = Math.cos(c.a); fy = Math.sin(c.a);
     vf = c.vx * fx + c.vy * fy;
     let vl = -c.vx * fy + c.vy * fx;
 
-    const maxS = topSpeed(c);
+    // holding a hard turn eases off the speed a little, so tight corners work without braking
+    const maxS = topSpeed(c) * (1 - T.steerSlow * Math.abs(c.steer) * Math.min(1, speedFrac));
     const gas = racing && c.spin <= 0 && !down && (c.autoGas || up);
-    if (gas) vf += T.accel * (c.boost > 0 ? 1.8 : 1) * dt;
+    if (gas) { if (vf < maxS) vf = Math.min(maxS, vf + T.accel * (c.boost > 0 ? 1.8 : 1) * dt); }
     else if (down && racing) { if (vf > 0) vf -= T.brake * dt; else vf = Math.max(-T.reverseMax, vf - T.reverseAccel * dt); }
     else vf *= Math.exp(-(c.spin > 0 ? 2.5 : T.coast) * dt);
-    if (vf > maxS) vf = maxS + (vf - maxS) * Math.exp(-2.5 * dt);
+    if (vf > maxS) vf = maxS + (vf - maxS) * Math.exp(-3 * dt);
     vl *= Math.exp(-(drifting ? T.driftGrip : T.grip) * dt);
     c.vx = fx * vf - fy * vl; c.vy = fy * vf + fx * vl; c.vf = vf;
 
@@ -474,12 +499,35 @@
     c.s = loc.s; c.dist += ds; c.lat = loc.lat;
     c.offroad = Math.abs(loc.lat) > tr.hw;
     if (c.offroad && racing) c.st.offroadT += dt;
-    if (Math.abs(loc.lat) > tr.wall) {
-      const sg = Math.sign(loc.lat), nx = -tr.TY[loc.i], ny = tr.TX[loc.i], over = Math.abs(loc.lat) - tr.wall;
-      c.x -= nx * sg * over; c.y -= ny * sg * over;
-      const vn = (c.vx * nx + c.vy * ny) * sg;
-      if (vn > 0) { c.vx -= nx * sg * vn * (1 + T.wallBounce); c.vy -= ny * sg * vn * (1 + T.wallBounce); c.vx *= .985; c.vy *= .985; }
+    // Candy-cane rails along both edges: the car slides along them and loses a little speed.
+    const lim = tr.wall - T.railPad;
+    if (Math.abs(loc.lat) > lim) {
+      const sg = Math.sign(loc.lat), nx = -tr.TY[loc.i] * sg, ny = tr.TX[loc.i] * sg, over = Math.abs(loc.lat) - lim;
+      c.x -= nx * over; c.y -= ny * over;
+      c.lat = sg * lim;
+      const vn = c.vx * nx + c.vy * ny;   // speed into the rail
+      if (vn > 0) {
+        const sp = Math.hypot(c.vx, c.vy) || 1;
+        c.vx -= nx * vn * (1 + T.wallBounce); c.vy -= ny * vn * (1 + T.wallBounce);
+        const keep = 1 - T.wallScrub * (vn / sp);   // glancing touch: tiny loss, head-on: bigger loss
+        c.vx *= keep; c.vy *= keep;
+        if (vn > 150 && racing) emit('bump');
+      }
+      const rub = Math.exp(-T.wallDrag * dt);
+      c.vx *= rub; c.vy *= rub;
+      // turn the nose along the rail so nobody gets stuck pushing into it
+      const into = fx * nx + fy * ny;
+      if (into > 0) {
+        let tx = -ny, ty = nx;
+        // slide the way the race goes, unless the car is clearly driving the wrong way
+        const wrongWay = fx * tr.TX[loc.i] + fy * tr.TY[loc.i] < -.5;
+        if (wrongWay ? fx * tx + fy * ty < 0 : tx * tr.TX[loc.i] + ty * tr.TY[loc.i] < 0) { tx = -tx; ty = -ty; }
+        const diff = wrapAng(Math.atan2(ty, tx) - c.a);
+        c.a = wrapAng(c.a + diff * (1 - Math.exp(-T.wallSteer * (.3 + into) * dt)));
+      }
     }
+    // safety net: never leave the map
+    c.x = clamp(c.x, tr.minX + 40, tr.maxX - 40); c.y = clamp(c.y, tr.minY + 40, tr.maxY - 40);
     // wrong way & stuck helpers
     const dot = fx * tr.TX[loc.i] + fy * tr.TY[loc.i];
     c.wrongT = racing && dot < -.3 && Math.abs(vf) > 40 && !c.finished ? c.wrongT + dt : 0;

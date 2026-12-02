@@ -42,25 +42,36 @@ window.RACE_DATA = {
   //  TUNING: speeds are in "world units per second". A car is ~44 long.
   // ---------------------------------------------------------------
   tuning: {
-    maxSpeed: 430,          // top speed on the road
+    maxSpeed: 470,          // top speed on the road
     accel: 520,             // how fast you speed up
     brake: 900,             // how hard the brake (down key) stops you
     reverseAccel: 320,      // backing up
     reverseMax: 150,
     coast: 0.8,             // slowing down when you let go of gas
-    turnRate: 3.0,          // steering speed (radians per second)
+    turnRate: 2.6,          // steering speed at low/medium speed (radians per second)
+    turnRateTop: 0.62,      // ...and this share of it at top speed (calmer when fast)
     turnFullSpeed: 140,     // below this speed steering is gentler
-    grip: 9,                // tyre grip: higher = less sliding
-    driftGrip: 2.8,         // grip while drifting (sharp turns at speed)
+    steerRampTime: 0.32,    // seconds to build up from straight to a full turn while a key is held
+    steerReturn: 6,         // how fast the wheel goes back to straight when you let go
+    steerAnalogRate: 6,     // gamepad sticks & robots follow their stick this fast
+    steerSlow: 0.3,         // holding a full turn eases top speed by up to 30%
+    trackAssist: 1.1,       // with no steer key held, gently point along the road (0 = off)
+    grip: 16,               // tyre grip: higher = less sliding
+    driftGrip: 7,           // grip while drifting (sharp turns at speed)
+    driftTurn: 1.08,        // drifting turns a tiny bit sharper
     driftMinSpeed: 0.62,    // drifting starts above this share of top speed
     driftBoostAfter: 0.7,   // drift this many seconds for a mini-turbo
     driftBoostTime: 0.7,
     boostFactor: 1.45,      // top speed multiplier while boosting
     padBoostTime: 1.1,      // seconds of boost from a boost pad
-    offroadFactor: 0.55,    // top speed on grass/sand
-    shoulder: 46,           // width of the grass strip between road and fence
+    offroadFactor: 0.7,     // top speed on the grass strip next to the road
+    shoulder: 50,           // width of the grass strip between road and the candy rail
     carRadius: 17,          // bump size
-    wallBounce: 0.25,
+    railPad: 14,            // how close a car's middle gets to the rail (about half a car width)
+    wallBounce: 0.08,       // tiny push away from the rail
+    wallScrub: 0.35,        // speed lost when hitting the rail head-on (glancing hits lose much less)
+    wallDrag: 0.6,          // gentle slow-down while rubbing along the rail
+    wallSteer: 6,           // how quickly the rail turns your nose to slide along it
 
     // Kindness settings (rubber-banding) 💛
     catchUpMax: 0.22,       // players far behind get up to +22% top speed
