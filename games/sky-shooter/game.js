@@ -665,9 +665,16 @@
   function spawnBullet(team, kind, x, y, vx, vy, o = {}) {
     const b = { id: G.nextId++, team, kind, x0: x, y0: y, x, y, vx, vy, ax: o.ax || 0, ay: o.ay || 0, t0: G.t,
       r: SP.BULLETS[kind].r, dmg: o.dmg || 1, pierce: !!o.pierce, owner: o.owner, tracked: !!o.tracked, life: o.life || 0, hits: o.pierce ? new Set() : null, rt: 0 };
+    if (team === 0 && o.owner != null) { b.slot = G.players.findIndex(p => p.id === o.owner); b.col = b.slot >= 0 ? G.players[b.slot].color : null; }
     G.bullets.push(b);
-    if (role() === 'host' && !b.tracked) G.spawned.push(b.id, KIND_IDX[kind], Math.round(x), Math.round(y), Math.round(vx), Math.round(vy), Math.round(b.ax), Math.round(b.ay), Math.round(G.t * 1000));
+    if (role() === 'host' && !b.tracked) G.spawned.push(b.id, kindCode(b), Math.round(x), Math.round(y), Math.round(vx), Math.round(vy), Math.round(b.ax), Math.round(b.ay), Math.round(G.t * 1000));
     return b;
+  }
+  // network code for a bullet look: kind index + 32 * (shooter slot + 1), so clients can tint player shots
+  function kindCode(b) { return KIND_IDX[b.kind] + (b.slot >= 0 ? 32 * (b.slot + 1) : 0); }
+  function decodeKind(v) {
+    const kind = KINDS[v % 32], slot = Math.floor(v / 32) - 1, p = slot >= 0 ? G.players[slot] : null;
+    return { kind, col: p ? p.color : null };
   }
   function enemyBullet(kind, x, y, ang, sp) {
     if (G.enemyBullets > 500) return;
@@ -1311,7 +1318,7 @@
     const hz = [];
     for (const h of G.hazards) hz.push([HZ.indexOf(h.kind), r1(h.x), r1(h.y), r1(h.w), Math.round(h.ang * 100), Math.round(Math.min(1, h.t / h.tele) * 100), h.t >= h.tele ? 1 : 0, h.id, Math.round(h.a1 * 100) || 0]);
     const tb = [];
-    for (const b of G.bullets) if (b.tracked && !b.dead) tb.push(b.id, KIND_IDX[b.kind], r1(b.x), r1(b.y));
+    for (const b of G.bullets) if (b.tracked && !b.dead) tb.push(b.id, kindCode(b), r1(b.x), r1(b.y));
     const pk = [];
     for (const k of G.pickups) pk.push(k.id, PICK_IDX[k.kind], r1(k.x), r1(k.y));
     Net.broadcast({
@@ -1335,8 +1342,9 @@
     if (!G) return;
     m.at = performance.now();
     for (let i = 0; i < m.sb.length; i += 9) {
-      const kind = KINDS[m.sb[i + 1]];
-      CB.set(m.sb[i], { kind, team: SP.BULLETS[kind].team, x0: m.sb[i + 2], y0: m.sb[i + 3], vx: m.sb[i + 4], vy: m.sb[i + 5], ax: m.sb[i + 6], ay: m.sb[i + 7], t0: m.sb[i + 8] / 1000, x: m.sb[i + 2], y: m.sb[i + 3], vis: false });
+      const { kind, col } = decodeKind(m.sb[i + 1]);
+      if (!SP.BULLETS[kind]) continue;
+      CB.set(m.sb[i], { kind, col, team: SP.BULLETS[kind].team, x0: m.sb[i + 2], y0: m.sb[i + 3], vx: m.sb[i + 4], vy: m.sb[i + 5], ax: m.sb[i + 6], ay: m.sb[i + 7], t0: m.sb[i + 8] / 1000, x: m.sb[i + 2], y: m.sb[i + 3], vis: false });
     }
     m.em = new Map(m.e.map(r => [r[0], r]));
     m.km = new Map(); for (let i = 0; i < m.k.length; i += 4) m.km.set(m.k[i], i);
@@ -1415,9 +1423,11 @@
       c.id = id; bl.push(c);
     }
     for (let i = 0; i < b.tb.length; i += 4) {
-      const id = b.tb[i], j = a.tm.get(id), kind = KINDS[b.tb[i + 1]];
+      const id = b.tb[i], j = a.tm.get(id), { kind, col } = decodeKind(b.tb[i + 1]);
+      if (!SP.BULLETS[kind]) continue;
       const x0 = j != null ? a.tb[j + 2] : b.tb[i + 2], y0 = j != null ? a.tb[j + 3] : b.tb[i + 3];
-      bl.push({ id, kind, team: SP.BULLETS[kind].team, x: lerp(x0, b.tb[i + 2], u), y: lerp(y0, b.tb[i + 3], u), vx: 0, vy: -1 });
+      const dx = b.tb[i + 2] - x0, dy = b.tb[i + 3] - y0, moving = dx * dx + dy * dy > .25;
+      bl.push({ id, kind, col, team: SP.BULLETS[kind].team, x: lerp(x0, b.tb[i + 2], u), y: lerp(y0, b.tb[i + 3], u), vx: moving ? dx : 0, vy: moving ? dy : -1 });
     }
     G.bullets = bl;
   }
@@ -1585,7 +1595,7 @@
     else addPart({ x, y, vx: 0, vy: -20, life: .3, max: .3, size: 5, color: '#fff', kind: 'dot', drag: 0 });
   }
   function addFloat(x, y, text, color, size = 16, stroke = '#23304a') { floats.push({ x, y, text, color, size, stroke, t: 0, life: 1.5 }); }
-  function shake(a) { if (G) G.shake = Math.min(10, Math.max(G.shake, a * T.screenShake)); }
+  function shake(a) { if (G) G.shake = Math.min(4, Math.max(G.shake, a * .45 * T.screenShake)); }   // small and short: easy on the eyes
 
   // =================================================================== DRAWING
   const cv = $('cv'), g = cv.getContext('2d');
@@ -1628,7 +1638,7 @@
     const warp = G.warpT > 0 ? 4 : 1;
     G.bgSpeed += (warp - G.bgSpeed) * Math.min(1, dt * 2);
     if (!G.paused) SP.updateBackground(G.bg, dt, G.bgSpeed * (G.phase === 'clear' ? 1.6 : 1));
-    if (G.paused) {} else G.shake = Math.max(0, G.shake - dt * 18);
+    if (G.paused) {} else G.shake = Math.max(0, G.shake - dt * 14);
     const sx = (Math.random() - .5) * G.shake, sy = (Math.random() - .5) * G.shake;
     g.setTransform(DPR * FS, 0, 0, DPR * FS, DPR * (OX + sx), DPR * (OY + sy));
     // background fills the whole window; the field is the bright part in the middle
@@ -1664,21 +1674,21 @@
         g.strokeText('!', B.x + B.r + 10, B.y - B.r); g.fillText('!', B.x + B.r + 10, B.y - B.r);
       }
     }
-    // player bullets under the planes
-    for (const b of G.bullets) if (b.team === 0) SP.drawBullet(g, b.kind, b.x, b.y, b.id, t, Math.atan2(b.vy, b.vx) + Math.PI / 2);
+    // player shots (see-through, tinted per pilot) under the planes
+    for (const b of G.bullets) if (b.team === 0) SP.drawBullet(g, b.kind, b.x, b.y, b.id, t, Math.atan2(b.vy, b.vx) + Math.PI / 2, b.col);
     drawPlayers(t, dt);
-    // enemy bullets on top so they are always easy to see
-    for (const b of G.bullets) if (b.team === 1) SP.drawBullet(g, b.kind, b.x, b.y, b.id, t);
     drawParts(dt);
     drawFloats(dt);
     drawSay(t, dt);
+    // enemy bullets on top of everything in the field (even speech bubbles), so nothing can hide them
+    for (const b of G.bullets) if (b.team === 1) SP.drawBullet(g, b.kind, b.x, b.y, b.id, t);
     g.restore();
 
     // field border
     g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 3; g.strokeRect(-1.5, -1.5, FW + 3, FH + 3);
     drawTopBars(t);
     if (G.phase === 'bossWarn') {
-      const k = .25 + .25 * Math.sin(t * 10);
+      const k = .16 + .08 * Math.sin(t * 4);
       const gr = g.createLinearGradient(0, 0, 0, 120);
       gr.addColorStop(0, `rgba(255,60,90,${k})`); gr.addColorStop(1, 'rgba(255,60,90,0)');
       g.fillStyle = gr; g.fillRect(0, 0, FW, 120);
@@ -1701,7 +1711,7 @@
       const prog = h.prog != null ? h.prog : Math.min(1, h.t / h.tele);
       if (h.kind === 'column') {
         if (!active) {
-          const blink = .18 + .22 * Math.abs(Math.sin(t * (6 + prog * 14)));
+          const blink = .18 + .16 * Math.abs(Math.sin(t * (3 + prog * 5)));
           g.fillStyle = `rgba(255,224,102,${blink})`; g.fillRect(h.x - h.w / 2, 0, h.w, FH);
           g.strokeStyle = 'rgba(255,200,40,.85)'; g.setLineDash([12, 10]); g.lineWidth = 3;
           g.strokeRect(h.x - h.w / 2, -5, h.w, FH + 10); g.setLineDash([]);
@@ -1717,7 +1727,7 @@
       } else if (h.kind === 'sweep') {
         const len = 1300;
         if (!active) {
-          g.strokeStyle = `rgba(255,90,120,${.4 + .4 * Math.abs(Math.sin(t * 10))})`; g.lineWidth = 3; g.setLineDash([14, 10]);
+          g.strokeStyle = `rgba(255,90,120,${.45 + .3 * Math.abs(Math.sin(t * 5))})`; g.lineWidth = 3; g.setLineDash([14, 10]);
           g.beginPath(); g.moveTo(h.x, h.y); g.lineTo(h.x + Math.cos(h.ang) * len, h.y + Math.sin(h.ang) * len); g.stroke(); g.setLineDash([]);
           const a1 = h.a1 != null ? h.a1 : h.ang;
           g.fillStyle = 'rgba(255,90,120,.10)'; g.beginPath(); g.moveTo(h.x, h.y); g.arc(h.x, h.y, 500, Math.min(h.ang, a1), Math.max(h.ang, a1)); g.closePath(); g.fill();
@@ -1743,7 +1753,7 @@
         g.strokeText('✔ safe!', h.x, FH * .62); g.fillText('✔ safe!', h.x, FH * .62);
       } else if (h.kind === 'lane') {
         if (!active) {
-          g.fillStyle = `rgba(255,90,90,${.12 + .14 * Math.abs(Math.sin(t * 9))})`; g.fillRect(h.x - h.w / 2, 0, h.w, FH);
+          g.fillStyle = `rgba(255,90,90,${.12 + .1 * Math.abs(Math.sin(t * 5))})`; g.fillRect(h.x - h.w / 2, 0, h.w, FH);
           g.strokeStyle = 'rgba(255,90,90,.7)'; g.lineWidth = 3; g.setLineDash([16, 12]); g.strokeRect(h.x - h.w / 2, -5, h.w, FH + 10); g.setLineDash([]);
           for (let y = 260; y < FH; y += 110) SP.drawEmoji(g, '⬇️', h.x, y + ((t * 120) % 110), 26);
         }
@@ -1787,7 +1797,7 @@
         g.restore();
         continue;
       }
-      const blink = p.inv > 0 && Math.floor(t * 14) % 2 === 0;
+      const blink = p.inv > 0 && Math.floor(t * 8) % 2 === 0;
       if (blink) g.globalAlpha = .4;
       if (p.formation) { g.fillStyle = 'rgba(127,214,255,.25)'; g.beginPath(); g.arc(0, 0, 34 + Math.sin(t * 8) * 3, 0, TAU); g.fill(); }
       // helper drones

@@ -710,9 +710,17 @@
   }
 
   // =================================================================== BULLETS
-  // r = hit radius (used by the game too)
+  // r = hit radius (used by the game too).
+  //
+  // Readability rules (the family found the old bullets hard to see):
+  //  * Enemy bullets are ALL round "danger" discs in the red / pink family: a soft light halo
+  //    (pops on dark stages), a thick near-black outline (pops on light skies), a bright fill
+  //    about the size of the hit circle, and a white mark in the middle. Only the little white
+  //    mark changes per stage, so the shape always says "keep away!".
+  //  * Player shots are thin, long and see-through, tinted with the shooter's colour around a
+  //    white core, and have no dark outline. They are drawn under the enemy bullets.
   const BULLETS = {
-    // enemy bullets: bright with a dark outline, easy to see on every background
+    // enemy bullets
     orb:     { r: 7,  team: 1 },
     drop:    { r: 6,  team: 1 },
     bolt:    { r: 6,  team: 1 },
@@ -729,86 +737,117 @@
     drone:   { r: 5,  team: 0 },
   };
   const BULLET_KINDS = Object.keys(BULLETS);
+  const DANGER_LINE = '#2a0614';
+  const DANGER_FILL = { orb: '#ff2f5f', drop: '#ff3f8e', bolt: '#ff4a2a', candy: '#ff2a6d', star: '#ff3aa0', big: '#ff4d2e', bubble: '#e8309a' };
+  const GUM_COLORS = ['#ff2f5f', '#ff4d2e', '#e8309a', '#ff3aa0', '#ff2a6d'];
+  const PLAYER_ALPHA = .82;
   const bulletCache = new Map();
-  function bulletSprite(kind, hue) {
-    const key = kind + (hue || '');
-    let c = bulletCache.get(key);
-    if (c) return c;
-    const S = 48, res = 2;
-    c = makeCanvas(S * res, S * res);
+  function rgba(hex, a) { const c = parse(hex); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; }
+
+  function dangerSprite(kind, fill) {
+    const R = BULLETS[kind].r + 1;              // bright disc: a touch bigger than the hit circle
+    const pad = 10, S = Math.ceil((R + pad) * 2), res = 2;
+    const c = makeCanvas(S * res, S * res);
     const g = c.getContext('2d');
     g.scale(res, res); g.translate(S / 2, S / 2);
-    const glow = (col, r) => { const gr = g.createRadialGradient(0, 0, 0, 0, 0, r); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; circle(g, 0, 0, r); g.fill(); };
-    const ball = (fill, line, r) => { glow('rgba(255,255,255,.9)', r + 6); g.fillStyle = fill; circle(g, 0, 0, r); g.fill(); g.strokeStyle = line; g.lineWidth = 2; g.stroke(); g.fillStyle = 'rgba(255,255,255,.85)'; circle(g, -r * .3, -r * .3, r * .35); g.fill(); };
+    // 1. soft light halo (for dark backgrounds)
+    const halo = g.createRadialGradient(0, 0, R, 0, 0, R + pad - .5);
+    halo.addColorStop(0, 'rgba(255,255,255,.8)'); halo.addColorStop(.45, 'rgba(255,240,245,.35)'); halo.addColorStop(1, 'rgba(255,240,245,0)');
+    g.fillStyle = halo; circle(g, 0, 0, R + pad - .5); g.fill();
+    // 2. thick dark outline (for light backgrounds)
+    const lw = R >= 12 ? 3.4 : 2.8;
+    g.fillStyle = DANGER_LINE; circle(g, 0, 0, R + lw); g.fill();
+    // 3. bright fill with a little depth
+    const fg = g.createRadialGradient(-R * .35, -R * .35, R * .1, 0, 0, R);
+    fg.addColorStop(0, lighter(fill, .35)); fg.addColorStop(1, fill);
+    g.fillStyle = fg; circle(g, 0, 0, R); g.fill();
+    // 4. white mark in the middle (stage flavour)
+    g.fillStyle = '#fff'; g.strokeStyle = '#fff';
+    const m = R * .5;
     switch (kind) {
-      case 'orb': ball('#ff4f8b', '#7a1038', 7); break;
       case 'drop':
-        glow('rgba(255,255,255,.9)', 12);
-        g.fillStyle = '#3f8cff'; g.beginPath(); g.moveTo(0, 9); g.quadraticCurveTo(8, 2, 6, -3); g.arc(0, -3, 6, 0, Math.PI, true); g.quadraticCurveTo(-8, 2, 0, 9); g.fill();
-        g.strokeStyle = '#123a7a'; g.lineWidth = 2; g.stroke();
-        g.fillStyle = 'rgba(255,255,255,.8)'; circle(g, -2, -3, 2); g.fill(); break;
+        g.beginPath(); g.moveTo(0, -m * 1.2); g.quadraticCurveTo(m * .9, m * .1, 0, m * .9); g.quadraticCurveTo(-m * .9, m * .1, 0, -m * 1.2); g.fill(); break;
       case 'bolt':
-        glow('rgba(255,250,200,.95)', 13);
-        g.fillStyle = '#ffe14d'; g.beginPath(); g.moveTo(-3, -10); g.lineTo(5, -10); g.lineTo(1, -2); g.lineTo(6, -2); g.lineTo(-4, 11); g.lineTo(-1, 1); g.lineTo(-6, 1); g.closePath(); g.fill();
-        g.strokeStyle = '#7a5a00'; g.lineWidth = 1.6; g.stroke(); break;
+        g.beginPath(); g.moveTo(m * .2, -m * 1.2); g.lineTo(-m * .7, m * .15); g.lineTo(-m * .05, m * .15); g.lineTo(-m * .3, m * 1.2); g.lineTo(m * .75, -m * .2); g.lineTo(m * .05, -m * .2); g.closePath(); g.fill(); break;
       case 'candy':
-        glow('rgba(255,255,255,.9)', 13);
-        g.fillStyle = '#fff'; circle(g, 0, 0, 7); g.fill();
-        g.fillStyle = '#ff3d7f'; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 7, i * Math.PI / 2, i * Math.PI / 2 + Math.PI / 4); g.fill(); }
-        g.strokeStyle = '#8a1040'; g.lineWidth = 1.8; circle(g, 0, 0, 7); g.stroke(); break;
+        g.lineWidth = 1.6; g.lineCap = 'round';
+        for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(0, 0, R * .62, i * TAU / 3, i * TAU / 3 + 1.1); g.stroke(); }
+        circle(g, 0, 0, R * .22); g.fill(); break;
       case 'star':
-        glow('rgba(255,250,210,.95)', 13);
-        g.fillStyle = '#ffd23f'; g.beginPath();
-        for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 3.8 : 9; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
-        g.closePath(); g.fill(); g.strokeStyle = '#a1520a'; g.lineWidth = 1.6; g.stroke(); break;
-      case 'big': ball('#ff8a3d', '#7a3300', 10); break;
+        g.beginPath();
+        for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? m * .5 : m * 1.15; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+        g.closePath(); g.fill(); break;
       case 'bubble':
-        glow('rgba(255,255,255,.7)', 13);
-        g.fillStyle = 'rgba(200,140,255,.55)'; circle(g, 0, 0, 8); g.fill();
-        g.strokeStyle = '#6a37c9'; g.lineWidth = 2.4; g.stroke();
-        g.fillStyle = 'rgba(255,255,255,.9)'; ell(g, -3, -3, 2.4, 1.6, -.6); g.fill(); break;
-      case 'gumball': {
-        glow('rgba(255,255,255,.8)', 22);
-        const col = hue || '#ff5d9e';
-        g.fillStyle = col; circle(g, 0, 0, 16); g.fill();
-        g.strokeStyle = darker(col.startsWith('#') ? col : '#ff5d9e', .45); g.lineWidth = 2.5; g.stroke();
-        g.fillStyle = 'rgba(255,255,255,.7)'; ell(g, -5, -6, 5, 3.5, -.6); g.fill();
-        break;
-      }
-      case 'pea':
-        g.fillStyle = 'rgba(255,255,255,.35)'; ell(g, 0, 0, 5, 12); g.fill();
-        g.fillStyle = '#fff6b0'; ell(g, 0, 0, 3.2, 8); g.fill();
-        g.fillStyle = '#ffffff'; ell(g, 0, -2, 1.6, 4); g.fill(); break;
-      case 'spread':
-        g.fillStyle = 'rgba(255,140,220,.35)'; circle(g, 0, 0, 8); g.fill();
-        g.fillStyle = '#ffb3ec'; circle(g, 0, 0, 4.5); g.fill();
-        g.fillStyle = '#fff'; circle(g, -1, -1, 2); g.fill(); break;
-      case 'laser':
-        g.fillStyle = 'rgba(100,200,255,.35)'; g.beginPath(); rr(g, -5, -20, 10, 40, 5); g.fill();
-        g.fillStyle = '#9fe2ff'; g.beginPath(); rr(g, -2.5, -18, 5, 36, 2.5); g.fill();
-        g.fillStyle = '#fff'; g.fillRect(-1, -16, 2, 32); break;
-      case 'homing':
-        g.fillStyle = 'rgba(200,160,255,.35)'; circle(g, 0, 0, 10); g.fill();
-        g.fillStyle = '#d9c2ff'; g.beginPath();
-        for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 3 : 7.5; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
-        g.closePath(); g.fill(); g.fillStyle = '#fff'; circle(g, 0, 0, 2); g.fill(); break;
-      case 'drone':
-        g.fillStyle = 'rgba(120,255,170,.35)'; ell(g, 0, 0, 4, 9); g.fill();
-        g.fillStyle = '#b4ffd0'; ell(g, 0, 0, 2.4, 6); g.fill(); break;
+        g.lineWidth = 1.8; circle(g, 0, 0, R * .55); g.stroke();
+        g.globalAlpha = .9; ell(g, -R * .35, -R * .4, R * .25, R * .16, -.6); g.fill(); g.globalAlpha = 1; break;
+      default: // orb, big, gumball: shiny ball
+        g.globalAlpha = .9; ell(g, -R * .3, -R * .32, R * .36, R * .26, -.6); g.fill(); g.globalAlpha = 1;
+        circle(g, 0, 0, R * .18); g.fill();
     }
     c.S = S;
-    bulletCache.set(key, c);
     return c;
   }
-  const GUM_COLORS = ['#ff5d9e', '#3fa7ff', '#2ecc71', '#ffb020', '#a66bff'];
-  function drawBullet(g, kind, x, y, id, t, ang) {
-    const img = bulletSprite(kind, kind === 'gumball' ? GUM_COLORS[id % GUM_COLORS.length] : null);
-    const S = img.S;
-    if (kind === 'star' || kind === 'homing' || kind === 'candy') {
-      g.save(); g.translate(x, y); g.rotate(t * 5 + id); g.drawImage(img, -S / 2, -S / 2, S, S); g.restore();
-    } else if (ang != null && (kind === 'pea' || kind === 'spread' || kind === 'laser' || kind === 'drone')) {
-      g.save(); g.translate(x, y); g.rotate(ang); g.drawImage(img, -S / 2, -S / 2, S, S); g.restore();
-    } else g.drawImage(img, x - S / 2, y - S / 2, S, S);
+
+  // player shots: elongated, pointing up (the game rotates them to the flight direction)
+  function playerSprite(kind, col) {
+    const S = 48, res = 2;
+    const c = makeCanvas(S * res, S * res);
+    const g = c.getContext('2d');
+    g.scale(res, res); g.translate(S / 2, S / 2);
+    const glow = rgba(col, .45), body = lighter(col, .3);
+    const capsule = (w, h) => { g.beginPath(); rr(g, -w / 2, -h / 2, w, h, w / 2); g.fill(); };
+    switch (kind) {
+      case 'laser':
+        g.fillStyle = glow; capsule(6, 38);
+        g.fillStyle = body; capsule(3.6, 34);
+        g.fillStyle = '#fff'; capsule(1.4, 30); break;
+      case 'homing':
+        g.fillStyle = glow; ell(g, 0, 0, 4.5, 10);  g.fill();
+        g.fillStyle = body; g.beginPath(); g.moveTo(0, -9); g.lineTo(3.4, 2); g.lineTo(0, 7); g.lineTo(-3.4, 2); g.closePath(); g.fill();
+        g.fillStyle = '#fff'; ell(g, 0, -1, 1.2, 4.5); g.fill(); break;
+      case 'spread':
+        g.fillStyle = glow; ell(g, 0, 0, 3.6, 9); g.fill();
+        g.fillStyle = body; ell(g, 0, 0, 2.3, 6.5); g.fill();
+        g.fillStyle = '#fff'; ell(g, 0, -.5, 1, 4); g.fill(); break;
+      case 'drone':
+        g.fillStyle = glow; ell(g, 0, 0, 3, 8); g.fill();
+        g.fillStyle = body; ell(g, 0, 0, 1.9, 5.5); g.fill();
+        g.fillStyle = '#fff'; ell(g, 0, -.5, .9, 3.4); g.fill(); break;
+      default: // pea
+        g.fillStyle = glow; ell(g, 0, 0, 4, 11); g.fill();
+        g.fillStyle = body; ell(g, 0, 0, 2.6, 8.5); g.fill();
+        g.fillStyle = '#fff'; ell(g, 0, -1, 1.2, 5.5); g.fill();
+    }
+    c.S = S;
+    return c;
+  }
+
+  function bulletSprite(kind, col) {
+    const key = kind + '|' + (col || '');
+    let c = bulletCache.get(key);
+    if (!c) {
+      c = BULLETS[kind].team === 1 ? dangerSprite(kind, col || DANGER_FILL[kind] || DANGER_FILL.orb) : playerSprite(kind, col || '#ffe27a');
+      bulletCache.set(key, c);
+    }
+    return c;
+  }
+
+  // col: for player shots, the shooter's colour ('#rrggbb'); ang: flight direction (+PI/2) for player shots
+  function drawBullet(g, kind, x, y, id, t, ang, col) {
+    const team = BULLETS[kind] ? BULLETS[kind].team : 1;
+    if (team === 1) {
+      const img = bulletSprite(kind, kind === 'gumball' ? GUM_COLORS[id % GUM_COLORS.length] : null), S = img.S;
+      if (kind === 'star' || kind === 'candy') {
+        g.save(); g.translate(x, y); g.rotate(t * 2.5 + id); g.drawImage(img, -S / 2, -S / 2, S, S); g.restore();
+      } else g.drawImage(img, x - S / 2, y - S / 2, S, S);
+      return;
+    }
+    const img = bulletSprite(kind, col && col[0] === '#' && col.length === 7 ? col : null), S = img.S;
+    const a0 = g.globalAlpha;
+    g.globalAlpha = a0 * PLAYER_ALPHA;
+    if (ang != null && isFinite(ang)) { g.save(); g.translate(x, y); g.rotate(ang); g.drawImage(img, -S / 2, -S / 2, S, S); g.restore(); }
+    else g.drawImage(img, x - S / 2, y - S / 2, S, S);
+    g.globalAlpha = a0;
   }
 
   // =================================================================== PICKUPS
@@ -826,6 +865,7 @@
         g.scale(sx, 1);
         g.fillStyle = '#c98a00'; circle(g, 0, 1.5, 9); g.fill();
         g.fillStyle = '#ffd84d'; circle(g, 0, 0, 9); g.fill();
+        g.strokeStyle = '#8a5a00'; g.lineWidth = 1.6; g.stroke();   // thin brown rim: readable on pale skies
         g.strokeStyle = '#fff3a8'; g.lineWidth = 2; circle(g, 0, 0, 5.5); g.stroke();
       }
     } else {
@@ -923,13 +963,13 @@
     if (th.sun) {
       const sx = 470, sy = 70;
       const sg = g.createRadialGradient(sx, sy, 10, sx, sy, 220);
-      sg.addColorStop(0, 'rgba(255,250,200,.95)'); sg.addColorStop(.25, 'rgba(255,240,160,.5)'); sg.addColorStop(1, 'rgba(255,240,160,0)');
+      sg.addColorStop(0, 'rgba(255,250,200,.6)'); sg.addColorStop(.25, 'rgba(255,240,160,.28)'); sg.addColorStop(1, 'rgba(255,240,160,0)');
       g.fillStyle = sg; circle(g, sx, sy, 220); g.fill();
-      g.save(); g.translate(sx, sy); g.rotate(t * .1);
-      g.fillStyle = 'rgba(255,245,180,.25)';
+      g.save(); g.translate(sx, sy); g.rotate(t * .04);
+      g.fillStyle = 'rgba(255,245,180,.1)';
       for (let i = 0; i < 12; i++) { g.rotate(TAU / 12); g.beginPath(); g.moveTo(0, 0); g.lineTo(-18, 260); g.lineTo(18, 260); g.fill(); }
       g.restore();
-      g.fillStyle = '#fff6b0'; circle(g, sx, sy, 34); g.fill();
+      g.fillStyle = '#f6eebc'; circle(g, sx, sy, 34); g.fill();
     }
     bg.layers.forEach(L => {
       for (const it of L.items) {
@@ -954,7 +994,7 @@
             g.globalAlpha = img.alpha; g.drawImage(img, it.x - img.width / 2, it.y - img.height / 2); g.globalAlpha = 1;
             break;
           }
-          case 'emoji': g.globalAlpha = .55; drawEmoji(g, it.e, it.x, it.y, (L.size || 24) * it.s); g.globalAlpha = 1; break;
+          case 'emoji': g.globalAlpha = .38; drawEmoji(g, it.e, it.x, it.y, (L.size || 24) * it.s); g.globalAlpha = 1; break;
           case 'waves': {
             g.strokeStyle = it.c; g.lineWidth = 3; g.lineCap = 'round';
             const w = 18 * it.s, ph = Math.sin(t * 2 + it.k) * 3;
@@ -963,7 +1003,7 @@
             break;
           }
           case 'stars': {
-            const tw = .55 + .45 * Math.sin(t * 3 + it.k);
+            const tw = .55 + .15 * Math.sin(t * 1.2 + it.k);   // gentle shimmer, no flicker
             g.globalAlpha = tw; g.fillStyle = it.c;
             const sz = (L.size || 1.5) * it.s;
             if (speedMul > 2.5) { g.fillRect(it.x - sz / 2, it.y - sz * speedMul * 3, sz, sz * speedMul * 3); }
@@ -990,21 +1030,32 @@
     // weather
     const w = th.weather;
     if (w === 'rain') {
-      g.strokeStyle = 'rgba(200,220,255,.45)'; g.lineWidth = 1.6; g.beginPath();
+      g.strokeStyle = 'rgba(200,220,255,.26)'; g.lineWidth = 1.4; g.beginPath();
       bg.weather.forEach(d => { g.moveTo(d.x, d.y); g.lineTo(d.x + 5, d.y - 22); });
       g.stroke();
     } else if (w === 'sprinkles') {
       const cols = ['#ff5d73', '#3fa7ff', '#2ecc71', '#ffd23f', '#a66bff', '#fff'];
-      bg.weather.forEach(d => { g.save(); g.translate(d.x, d.y); g.rotate(d.k + t * d.v); g.fillStyle = cols[d.k % cols.length]; g.fillRect(-5, -1.5, 10, 3); g.restore(); });
+      g.globalAlpha = .32;   // faint: sprinkles must never look like bullets
+      bg.weather.forEach((d, i) => { if (i % 2) return; g.save(); g.translate(d.x, d.y); g.rotate(d.k + t * d.v * .5); g.fillStyle = cols[d.k % cols.length]; g.fillRect(-4, -1.2, 8, 2.4); g.restore(); });
+      g.globalAlpha = 1;
     } else if (w === 'sparkles' || w === 'snow') {
       bg.weather.forEach(d => {
-        const a = .4 + .6 * Math.abs(Math.sin(t * 2 + d.k));
+        const a = .25 + .2 * Math.abs(Math.sin(t * 1.2 + d.k));
         g.globalAlpha = a; g.fillStyle = w === 'snow' ? '#fff' : '#fff6c4';
         g.fillRect(d.x - 1, d.y - 4, 2, 8); g.fillRect(d.x - 4, d.y - 1, 8, 2);
       });
       g.globalAlpha = 1;
     }
-    if (bg.flash > 0) { g.fillStyle = `rgba(255,255,240,${Math.min(.6, bg.flash)})`; g.fillRect(x0, y0, x1 - x0, y1 - y0); }
+    // calm everything behind the action: take some colour out, then a soft dim veil.
+    // Light skies get a little darker (less glare, dark-outlined bullets pop); dark stages a touch dimmer.
+    g.save();
+    g.globalCompositeOperation = 'saturation'; g.globalAlpha = .3;
+    g.fillStyle = '#808080'; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    g.restore();
+    if (bg.veil == null) { const lum = h => { const c = parse(h); return (.2126 * c[0] + .7152 * c[1] + .0722 * c[2]) / 255; }; bg.veil = (lum(th.sky[0]) + lum(th.sky[1])) / 2 > .45 ? 'rgba(22,28,58,.14)' : 'rgba(6,8,24,.16)'; }
+    g.fillStyle = bg.veil; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    // flashes (lightning, star burst, win) are soft and capped: no harsh white-outs
+    if (bg.flash > 0) { g.fillStyle = `rgba(255,255,240,${Math.min(.16, bg.flash * .25)})`; g.fillRect(x0, y0, x1 - x0, y1 - y0); }
   }
 
   // small icon of a plane for the setup screen and hangar
