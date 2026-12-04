@@ -24,8 +24,10 @@
  *       - Keep different parts of the road at least ~110 apart, otherwise
  *         they overlap.
  *       - Draw it on squared paper first. (0,0) is the top-left corner.
- *  4. Pick colours in `colors`, decorations in `decor` (any emoji!) and a
- *     silly `slip` patch.
+ *  4. Pick colours in `colors` (calm, soft colours keep the cars and items
+ *     easy to see), decorations in `decor` (any emoji!) and a silly `slip` patch.
+ *     `sky` is the top of the sky, `haze` the sky near the ground and
+ *     `hills` the far-away hills on the horizon.
  *  5. Place `pickups` along the road. `at` is how far round the lap
  *     (0 = start line, 0.5 = halfway, 0.99 = just before the finish) and
  *     `lane` is left/right (-1 = left edge, 0 = middle, 1 = right edge).
@@ -91,7 +93,18 @@ window.RACE_DATA = {
     botSkill: [0.86, 0.9, 0.82],   // robot buddy top speed (share of maxSpeed)
     maxWaitAfterFirst: 75,  // after the first person finishes, end the race after this many seconds
 
-    camera: { minZoom: 0.5, maxZoom: 1.05, margin: 240 },
+    // DRIVER'S VIEW: every player's camera rides just behind and above their own car.
+    view: {
+      behind: 110,          // how far behind the car the camera floats
+      horizon: 0.34,        // where the sky meets the ground (share of the screen height, from the top)
+      kartAt: 0.8,          // where your own car sits on the screen (share of the screen height)
+      zoom: 0.9,            // bigger = more zoomed in
+      follow: 6,            // how quickly the camera swings round after the car (lower = lazier)
+      boostZoom: 0.88,      // zoom out a little while boosting, for a feeling of speed
+      fogNear: 1100,        // far away things fade softly into the sky colour...
+      fogFar: 4600,         // ...and are gone this far away
+      decorScale: 2.2,      // size of the trees, castles and snowmen next to the road
+    },
   },
 
   // ---------------------------------------------------------------
@@ -178,15 +191,15 @@ window.RACE_DATA = {
         [870, 580], [700, 640], [490, 560], [300, 635], [140, 545], [130, 330], [170, 160],
       ],
       colors: {
-        ground: '#f7dc9c', shoulder: '#fff0c4', wall: '#d9a55b',
-        road: '#5d6577', curbA: '#ff5d73', curbB: '#ffffff', centerLine: '#ffffff',
-        sky: '#7fd6ff',
+        ground: '#e6d8b8', shoulder: '#f1e8d2', wall: '#c4a477',
+        road: '#5d6577', curbA: '#e2685e', curbB: '#ffffff', centerLine: '#ffffff',
+        sky: '#8ccbe6', haze: '#d9ecf2', hills: '#a9c4a4',
       },
       blobs: [
-        { color: '#4cc9f0', count: 7, min: 120, max: 260 },   // lagoons
-        { color: '#ffe8b0', count: 25, min: 40, max: 120 },
+        { color: '#9cc9d2', count: 7, min: 120, max: 260 },   // lagoons
+        { color: '#ece1c6', count: 25, min: 40, max: 120 },
       ],
-      sprinkles: { colors: ['#e9c27a', '#fff6d8'], count: 600, size: 3 },
+      sprinkles: { colors: ['#d9c69e', '#f2ead6'], count: 300, size: 3 },
       decor: ['🌴', '🌴', '🌴', '⛱️', '🐚', '🦀', '🏰', '🌺', '🏐'],
       decorCount: 110, decorSize: 46,
       slip: { emoji: '🌊', color: 'rgba(76,201,240,.75)', name: 'Splash!' },
@@ -216,16 +229,16 @@ window.RACE_DATA = {
         [800, 465], [890, 610], [660, 645], [520, 500], [390, 620], [180, 600], [95, 420], [130, 200],
       ],
       colors: {
-        ground: '#ffd3ea', shoulder: '#fff5fb', wall: '#ff8fc4',
-        road: '#7a4a35', curbA: '#ff4f8b', curbB: '#ffffff', centerLine: '#ffd1a6',
-        sky: '#ffd3ea',
+        ground: '#e8d6de', shoulder: '#f5ecf0', wall: '#cf98b4',
+        road: '#7a4a35', curbA: '#e0608e', curbB: '#ffffff', centerLine: '#ffd1a6',
+        sky: '#c9b8dc', haze: '#f1e6ee', hills: '#d3aec4',
       },
       blobs: [
-        { color: '#c9f2ff', count: 12, min: 60, max: 160 },
-        { color: '#fff1a8', count: 10, min: 60, max: 140 },
-        { color: '#e3ccff', count: 10, min: 60, max: 150 },
+        { color: '#d6e3e8', count: 12, min: 60, max: 160 },
+        { color: '#ece6cc', count: 10, min: 60, max: 140 },
+        { color: '#dfd6ea', count: 10, min: 60, max: 150 },
       ],
-      sprinkles: { colors: ['#ff5d73', '#3fa7ff', '#2ecc71', '#ffb020', '#a66bff', '#ffffff'], count: 900, size: 4, stick: true },
+      sprinkles: { colors: ['#d8a9b4', '#aac0d6', '#acd0bb', '#e2d0a8'], count: 300, size: 4, stick: true },
       decor: ['🍭', '🍬', '🧁', '🍩', '🍰', '🍪', '🎂', '🍫', '🍦'],
       decorCount: 110, decorSize: 44,
       slip: { emoji: '🍮', color: 'rgba(255,190,80,.8)', name: 'Wobbly jelly!' },
@@ -255,15 +268,15 @@ window.RACE_DATA = {
         [880, 120], [905, 400], [830, 620], [560, 625], [300, 560], [120, 620], [85, 380], [130, 160],
       ],
       colors: {
-        ground: '#eef6ff', shoulder: '#ffffff', wall: '#9fc1e6',
-        road: '#6c7f9c', curbA: '#3fa7ff', curbB: '#ffffff', centerLine: '#e6f2ff',
-        sky: '#cfe6ff',
+        ground: '#e3ebf3', shoulder: '#f4f7fa', wall: '#97b0cc',
+        road: '#5f708c', curbA: '#4a8fd0', curbB: '#ffffff', centerLine: '#e6f2ff',
+        sky: '#9dbbd8', haze: '#e4edf5', hills: '#b7c8da',
       },
       blobs: [
-        { color: '#dcebff', count: 30, min: 60, max: 180 },
-        { color: '#bfe1ff', count: 6, min: 80, max: 160 },   // frozen ponds
+        { color: '#d6e2ee', count: 30, min: 60, max: 180 },
+        { color: '#c4d8ea', count: 6, min: 80, max: 160 },   // frozen ponds
       ],
-      sprinkles: { colors: ['#ffffff', '#d6e8ff'], count: 700, size: 3 },
+      sprinkles: { colors: ['#f4f7fa', '#d4e0ec'], count: 300, size: 3 },
       decor: ['🌲', '🌲', '🌲', '⛄', '🏔️', '🦌', '🐧', '🎿', '🏠'],
       decorCount: 120, decorSize: 46,
       slip: { emoji: '🧊', color: 'rgba(170,225,255,.85)', name: 'Icy slide!' },
@@ -293,15 +306,15 @@ window.RACE_DATA = {
         [400, 655], [160, 600], [95, 420], [250, 310], [120, 170], [260, 80],
       ],
       colors: {
-        ground: '#15103d', shoulder: '#211a5a', wall: '#8a6bff',
-        road: '#3a2f88', curbA: '#22e3ff', curbB: '#ff4fd8', centerLine: '#ffe066',
-        sky: '#15103d', glow: true,
+        ground: '#17133a', shoulder: '#231d52', wall: '#6a59b8',
+        road: '#3b3576', curbA: '#4fc3d9', curbB: '#c9b8f0', centerLine: '#e8d77a',
+        edge: '#c9c4ff', sky: '#0c0a24', haze: '#2a2560', hills: '#221c4e', stars: true, glow: true,
       },
       blobs: [
-        { color: '#2a1b6b', count: 10, min: 150, max: 320 },   // nebulas
-        { color: '#3d1a5e', count: 6, min: 120, max: 260 },
+        { color: '#211a55', count: 10, min: 150, max: 320 },   // nebulas
+        { color: '#2b1c4f', count: 6, min: 120, max: 260 },
       ],
-      sprinkles: { colors: ['#ffffff', '#fff3a8', '#a8e6ff'], count: 900, size: 2.5 },
+      sprinkles: { colors: ['#c8c8e8', '#d8d0a0', '#a8c8e0'], count: 400, size: 2.5 },
       decor: ['🪐', '🌙', '⭐', '🛸', '👽', '☄️', '🌟', '🛰️', '🌍'],
       decorCount: 70, decorSize: 48,
       slip: { emoji: '🌀', color: 'rgba(166,107,255,.7)', name: 'Space swirl!' },

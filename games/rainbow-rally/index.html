@@ -39,6 +39,7 @@
       <details class="how">
         <summary>📜 How to play</summary>
         <ul>
+          <li>🎥 The camera rides right behind your car, so <b>left is always left</b>. Two or more players on one computer get their own part of the screen.</li>
           <li>🏎️ <b>Steer</b> with your two keys. With <b>auto-gas</b> on, your car drives by itself, so you only steer! The down key brakes and backs up.</li>
           <li>👆 Tap a key for a small turn, hold it longer to turn more. Let go and your car straightens out along the road.</li>
           <li>🍬 Candy rails keep you on the track. Bump them and you just slide along!</li>
@@ -59,13 +60,13 @@
 
   <!-- ============ GAME ============ -->
   <section id="game" class="screen" hidden>
+    <canvas id="gl"></canvas>
     <canvas id="cv"></canvas>
     <div class="hud-top">
       <button id="pauseBtn" class="btn small gray">⏸ Pause <kbd>Esc</kbd></button>
       <div class="race-info"><span id="trackName"></span><span id="raceTime"></span></div>
     </div>
     <div id="banner" class="banner"></div>
-    <div id="hudPlayers" class="hud-players"></div>
 
     <div id="pause" class="overlay" hidden>
       <div class="ov-card">
