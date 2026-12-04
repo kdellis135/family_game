@@ -28,7 +28,8 @@
         <div class="vp-top"><span class="vp-chip"></span><span class="vp-area"></span></div>
         <div class="vp-banner"></div>
         <div class="vp-bottom">
-          <div class="vp-name"></div>
+          <div class="vp-coach" hidden></div>
+          <div class="vp-hold"></div>
           <div class="energy"><div class="energy-fill"></div><span>⚡</span></div>
           <div class="hotbar"></div>
           <div class="keys"></div>
@@ -36,13 +37,19 @@
         <div class="vp-menu" hidden></div>`;
       box.appendChild(el);
       lp.el = el;
-      lp.ui = { chip: el.querySelector('.vp-chip'), area: el.querySelector('.vp-area'), banner: el.querySelector('.vp-banner'), name: el.querySelector('.vp-name'),
+      lp.ui = { chip: el.querySelector('.vp-chip'), area: el.querySelector('.vp-area'), banner: el.querySelector('.vp-banner'), hold: el.querySelector('.vp-hold'), coach: el.querySelector('.vp-coach'), bottom: el.querySelector('.vp-bottom'),
         energy: el.querySelector('.energy-fill'), hot: el.querySelector('.hotbar'), keys: el.querySelector('.keys'), menu: el.querySelector('.vp-menu'), cache: {} };
       lp.ui.hot.addEventListener('mousedown', e => {
         const s = e.target.closest('[data-slot]'); if (!s) return;
         e.preventDefault(); e.stopPropagation();
         lp.sel = +s.dataset.slot; UI.flashName(lp);
       });
+      // hovering a hotbar slot shows what it is (the selected slot is always shown)
+      lp.ui.hot.addEventListener('mouseover', e => { const s = e.target.closest('[data-slot]'); lp.hoverSlot = s ? +s.dataset.slot : null; });
+      lp.ui.hot.addEventListener('mouseleave', () => { lp.hoverSlot = null; });
+      // menu tooltips for item slots / cards
+      lp.ui.menu.addEventListener('mouseover', e => { lp.tipMouse = [e.clientX, e.clientY]; const t = e.target.closest('[data-tip]'); if (t) menuTip(lp, t); else if (!lp.menu || !focusedTip(lp)) hideTip(lp); });
+      lp.ui.menu.addEventListener('mouseleave', () => { lp.tipMouse = null; if (lp.menu) { const t = focusedTip(lp); if (t) menuTip(lp, t); else hideTip(lp); } });
       lp.ui.menu.addEventListener('click', e => {
         const b = e.target.closest('[data-do]'); if (!b || b.disabled) return;
         e.stopPropagation();
@@ -67,7 +74,7 @@
   UI.keyText = function (lp) {
     const L = lp.layouts.map(i => PF.CONTROLS[i].show);
     const j = k => L.map(l => l[k]).join(' / ');
-    let s = `<span><kbd>${j('move')}</kbd> walk</span><span><kbd>${j('use')}</kbd> use</span><span><kbd>${j('talk')}</kbd> talk</span><span><kbd>${j('cycle')}</kbd> next item</span>`;
+    let s = `<span><kbd>${j('move')}</kbd> walk</span><span><kbd>${j('use')}</kbd> use</span><span><kbd>${j('talk')}</kbd> talk</span><span><kbd>${j('cycle')}</kbd> next item</span><span><kbd>${lp.mouse ? 'M' : j('map')}</kbd> map</span>`;
     if (lp.mouse) s += `<span>🖱️ click use · right-click talk · wheel / 1-0 items</span>`;
     return s;
   };
@@ -82,18 +89,55 @@
     if (lp.ui.cache.en !== pct) { lp.ui.cache.en = pct; lp.ui.energy.style.height = pct + '%'; lp.ui.energy.parentNode.classList.toggle('low', pct < 20); lp.ui.energy.parentNode.title = `Energy ${Math.round(f.energy)} / ${max}`; }
     let hb = '';
     for (let i = 0; i < C.hotbar; i++) {
-      const st = f.inv[i];
-      hb += `<div class="slot${i === lp.sel ? ' sel' : ''}" data-slot="${i}" style="${i === lp.sel ? `border-color:${f.color}` : ''}">${st ? icon(st.id) + (st.n > 1 ? `<b>${st.n}</b>` : '') : ''}${lp.mouse && i < 10 ? `<i>${(i + 1) % 10}</i>` : ''}</div>`;
+      const st = f.inv[i], sel = i === lp.sel;
+      hb += `<div class="slot${sel ? ' sel' : ''}${i === lp.hoverSlot && !sel ? ' hov' : ''}" data-slot="${i}" style="${sel ? `--pc:${f.color}` : ''}">${st ? icon(st.id) + (st.n > 1 ? `<b>${st.n}</b>` : '') : ''}${lp.mouse && i < 10 ? `<i>${(i + 1) % 10}</i>` : ''}</div>`;
     }
     setHTML(lp, 'hot', lp.ui.hot, hb);
     setHTML(lp, 'keys', lp.ui.keys, UI.keyText(lp));
-    if (lp.nameT > 0) {
-      const st = f.inv[lp.sel];
-      setHTML(lp, 'nm', lp.ui.name, st ? `${esc(E.stackName(st))}${st.id === 'toolbelt' ? ' <small>picks the right tool!</small>' : ''}` : '<small>empty hand</small>');
-    }
-    lp.ui.name.classList.toggle('show', lp.nameT > 0);
+    setHTML(lp, 'hold', lp.ui.hold, holdHTML(lp, f));
+    lp.ui.hold.style.borderColor = f.color;
+    // first-time help
+    const left = PF.coachLeft ? PF.coachLeft() : 0;
+    const coach = left > 0 && !lp.menu ? coachHTML(lp, f) : '';
+    setHTML(lp, 'coach', lp.ui.coach, coach);
+    lp.ui.coach.hidden = !coach;
+    // how much room the bottom HUD takes (so labels on the map never hide under it)
+    const now = performance.now();
+    if (!lp.bpT || now - lp.bpT > 500) { lp.bpT = now; const r = lp.ui.bottom.getBoundingClientRect(); if (r.height) lp.bottomPad = r.height + 16; const hr = lp.ui.hot.getBoundingClientRect(); if (hr.height) lp.hotbarPad = r.bottom - hr.top + 30; }
   };
-  UI.flashName = lp => { lp.nameT = 2; FX.play('click'); };
+  const L0 = (lp, k) => PF.CONTROLS[lp.layouts[0]].show[k];
+  // the big "Holding: ..." card above the hotbar. Shows the hovered slot instead while the mouse is on one.
+  function holdHTML(lp, f) {
+    const hov = lp.hoverSlot != null && lp.hoverSlot !== lp.sel ? lp.hoverSlot : null;
+    const i = hov != null ? hov : lp.sel, st = f.inv[i];
+    const small = lp.el.classList.contains('small');
+    const lbl = hov != null ? `Slot ${(i + 1) % 10}` : 'Holding';
+    if (!st) return `<div class="hold-top"><span class="hold-lbl">${lbl}</span><b>✋ Nothing</b></div><div class="hold-hint">Empty slot. Your 🧰 toolbelt is in slot 1</div>`;
+    const o = PF.Info.item(st);
+    let now = '';
+    if (hov == null && st.id === 'toolbelt') {
+      const u = lp.use, T = u && PF.Info.TOOL[u.tool];
+      now = u && u.ok && T ? ` <span class="hold-now">→ ${T.e} ${esc(PF.TOOLS[u.tool] ? PF.TOOLS[u.tool].name : T.name)}</span>` : '';
+    }
+    const hint = st.id === 'toolbelt' ? 'Picks the right tool by itself: dig 🟫 water 💧 chop 🪓 break ⛏️ cut 🌿 fish 🎣' : o.uses.slice(0, small ? 1 : 2).join(' · ');
+    const keys = hov != null ? '<small class="hold-keys">🖱️ click to hold it</small>'
+      : `<small class="hold-keys"><kbd>${esc(L0(lp, 'use'))}</kbd> use · <kbd>${lp.mouse ? 'wheel / 1-0' : esc(L0(lp, 'cycle'))}</kbd> next item</small>`;
+    return `<div class="hold-top"><span class="hold-lbl">${lbl}</span>${icon(st.id, 'hold-ic')}<b>${esc(o.name)}</b>${o.n > 1 ? `<span class="hold-n">×${o.n}</span>` : ''}${now}</div>
+      ${o.desc && st.id !== 'toolbelt' && !small ? `<div class="hold-desc">${esc(o.desc)}</div>` : ''}<div class="hold-hint">${esc(hint)}</div>${keys}`;
+  }
+  function coachHTML(lp, f) {
+    const T = lp.tile, u = lp.use, K = k => esc(L0(lp, k));
+    let main;
+    if (u && u.ok && u.verb) main = `👉 Press <kbd>${K('use')}</kbd>${lp.mouse ? ' (or click)' : ''} to <b>${esc(u.verb.charAt(0).toLowerCase() + u.verb.slice(1))}</b>!`;
+    else if (T && T.talk) main = `👉 Press <kbd>${K('talk')}</kbd>${lp.mouse ? ' (or right-click)' : ''}: <b>${esc(T.talk)}</b>`;
+    else if (T && T.switchTo) main = `👉 Press <kbd>${lp.mouse ? '1' : K('cycle')}</kbd> to pick your 🧰 toolbelt`;
+    else main = '👋 Walk up to grass 🌱, a tree 🌳 or a rock 🪨 and read the box that pops up!';
+    return `${main}<small>Your 🧰 toolbelt (slot 1) picks the right tool by itself · <kbd>${lp.mouse ? 'M' : K('map')}</kbd> map</small>`;
+  }
+  UI.flashName = lp => {
+    lp.nameT = 2; FX.play('click');
+    const h = lp.ui && lp.ui.hold; if (h) { h.classList.remove('flash'); void h.offsetWidth; h.classList.add('flash'); }
+  };
   UI.banner = function (lp, text) {
     const b = lp.ui.banner; b.textContent = text; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
   };
@@ -209,6 +253,8 @@
     navs.forEach((b, i) => b.classList.toggle('focus', i === lp.menu.focus));
     const el = navs[lp.menu.focus];
     if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    if (!lp.tipMouse) { if (el && el.dataset.tip) menuTip(lp, el); else hideTip(lp); }
+    else UI.menuTipRefresh(lp);
   }
   function press(lp, b) {
     const m = lp.menu; if (!m) return;
@@ -257,7 +303,32 @@
 
   // ------------------------------------------------------------------ menu builders
   const BUILD = {}, HANDLE = {};
-  const slotBtn = (st, attrs, extra = '') => `<button class="islot${st ? '' : ' empty'}" data-nav ${attrs}>${st ? icon(st.id) + (st.n > 1 ? `<b>${st.n}</b>` : '') : ''}${extra}</button>`;
+  const tipAttr = (st, foot) => st ? ` data-tip="${esc(JSON.stringify({ id: st.id, n: st.n || 1, v: st.v, of: st.of, foot: foot || '' }))}"` : '';
+  UI.tipAttr = tipAttr;
+  const slotBtn = (st, attrs, extra = '', foot) => `<button class="islot${st ? '' : ' empty'}" data-nav ${attrs}${tipAttr(st, foot)}>${st ? icon(st.id) + (st.n > 1 ? `<b>${st.n}</b>` : '') : ''}${extra}</button>`;
+  // ---- big readable tooltip for item slots in menus (mouse hover, or the keyboard-focused slot)
+  function focusedTip(lp) { const navs = lp.ui.menu.querySelectorAll('[data-nav]'); const el = lp.menu && navs[lp.menu.focus]; return el && el.dataset.tip ? el : null; }
+  function hideTip(lp) { const t = lp.ui.menu.querySelector('.m-itemtip'); if (t) t.hidden = true; }
+  function menuTip(lp, el) {
+    let d; try { d = JSON.parse(el.dataset.tip); } catch (e) { return; }
+    let tip = lp.ui.menu.querySelector('.m-itemtip');
+    if (!tip) { tip = document.createElement('div'); tip.className = 'm-itemtip'; lp.ui.menu.appendChild(tip); }
+    tip.innerHTML = PF.Info.itemHTML(d, { foot: d.foot ? esc(d.foot) : '' });
+    tip.hidden = false;
+    const box = lp.ui.menu.getBoundingClientRect(), r = el.getBoundingClientRect(), tr = tip.getBoundingClientRect();
+    let x = r.left + r.width / 2 - tr.width / 2 - box.left, y = r.top - tr.height - 8 - box.top;
+    if (y < 4) y = r.bottom + 8 - box.top;
+    if (y + tr.height > box.height - 4) y = Math.max(4, box.height - tr.height - 4);
+    x = Math.max(4, Math.min(box.width - tr.width - 4, x));
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  }
+  UI.menuTipRefresh = function (lp) {
+    if (!lp.menu) return;
+    let el = null;
+    if (lp.tipMouse) { const h = document.elementFromPoint(lp.tipMouse[0], lp.tipMouse[1]); el = h && h.closest && h.closest('[data-tip]'); if (el && !lp.ui.menu.contains(el)) el = null; }
+    if (!el) el = focusedTip(lp);
+    if (el) menuTip(lp, el); else hideTip(lp);
+  };
   function itemInfo(st) {
     if (!st) return '<p class="m-desc">Pick a slot to see what it is.</p>';
     const it = E.item(st.id);
@@ -364,7 +435,7 @@
       body += `<div class="qty">How many? ${[1, 5, 10].map(n => `<button data-nav data-do="qty" data-n="${n}" class="${m.qty === n ? 'on' : ''}">×${n}</button>`).join('')}</div><div class="shop-grid">`;
       E.shopStock(m.args.shop).forEach(row => {
         const it = E.item(row.id), cost = row.price * m.qty, ok = S.money >= cost;
-        body += `<button class="card" data-nav data-do="buy" data-id="${row.id}" ${ok ? '' : 'disabled'}>${icon(row.id, 'big')}<b>${esc(it.name)}</b><small>${esc(it.desc || '')}</small><span class="price">${money(cost)}</span></button>`;
+        body += `<button class="card" data-nav data-do="buy" data-id="${row.id}" ${ok ? '' : 'disabled'}${tipAttr({ id: row.id, n: 1 }, `Costs 💰 ${row.price} each`)}>${icon(row.id, 'big')}<b>${esc(it.name)}</b><small>${esc(it.desc || '')}</small><span class="price">${money(cost)}</span></button>`;
       });
       if (sp.includes('backpack') && f.invSize < C.bigInvSize) body += `<button class="card" data-nav data-do="backpack" ${S.money >= PF.BACKPACK_PRICE ? '' : 'disabled'}><span class="big-e">🎒</span><b>Bigger Backpack</b><small>${C.bigInvSize} slots for ${esc(f.name)}</small><span class="price">${money(PF.BACKPACK_PRICE)}</span></button>`;
       body += '</div>';
@@ -432,7 +503,7 @@
   BUILD.ship = (lp, f) => {
     const S = E.S;
     let grid = '';
-    for (let i = 1; i < f.invSize; i++) { const st = f.inv[i]; if (!st) continue; const v = E.stackValue(st); grid += `<button class="islot" data-nav data-do="ship" data-i="${i}" ${v ? '' : 'disabled'} title="${esc(E.stackName(st))}: ${v} each">${icon(st.id)}${st.n > 1 ? `<b>${st.n}</b>` : ''}<span class="v">${v * st.n}</span></button>`; }
+    for (let i = 1; i < f.invSize; i++) { const st = f.inv[i]; if (!st) continue; const v = E.stackValue(st); grid += `<button class="islot" data-nav data-do="ship" data-i="${i}" ${v ? '' : 'disabled'}${tipAttr(st, v ? `Pick it to ship all: 💰 ${v * st.n}` : 'This can\'t be sold')}>${icon(st.id)}${st.n > 1 ? `<b>${st.n}</b>` : ''}<span class="v">${v * st.n}</span></button>`; }
     const total = S.ship.reduce((n, s) => n + (s.v != null ? s.v : E.item(s.id).price) * s.n, 0);
     const mine = S.ship.map((s, i) => ({ s, i })).filter(x => x.s.by === f.id);
     const body = `<p class="m-tip">Pick something to ship it. Money arrives overnight in the family wallet!</p>
@@ -490,8 +561,8 @@
   BUILD.chest = (lp, f, m) => {
     const box = chestInv(m.args); if (!box) { UI.close(lp); return null; }
     let top = '', bot = '';
-    box.forEach((st, i) => { top += slotBtn(st, `data-do="take" data-i="${i}"`); });
-    for (let i = 1; i < f.invSize; i++) bot += slotBtn(f.inv[i], `data-do="put" data-i="${i}"`);
+    box.forEach((st, i) => { top += slotBtn(st, `data-do="take" data-i="${i}"`, '', 'Pick it to take it'); });
+    for (let i = 1; i < f.invSize; i++) bot += slotBtn(f.inv[i], `data-do="put" data-i="${i}"`, '', 'Pick it to put it in');
     const body = `<h3>📦 ${m.args.area === 'home' ? 'Family box' : 'Chest'} <small>(pick to take)</small></h3><div class="inv-grid">${top}</div><h3>🎒 Your backpack <small>(pick to put in)</small></h3><div class="inv-grid">${bot}</div>`;
     return { title: m.args.area === 'home' ? '📦 Family box' : '📦 Chest', body, cls: 'wide', tabs: m.kind === 'house' ? ['🛏️ House', '🍳 Cook', '📦 Family box'] : null };
   };
@@ -530,7 +601,7 @@
       body += `<div class="bundle${st.done ? ' done' : ''}"><div class="b-head"><b>${b.icon} ${esc(b.name)}</b><small>${st.done ? '🏮 Lantern lit!' : `${full} of ${b.need} needed`} · Reward: ${esc((b.reward || {}).text || '')}</small></div><div class="b-slots">` +
         b.slots.map((s, i) => {
           const got = st.got[i] || 0, done = got >= s[1], have = E.invCount(f, s[0]);
-          return `<button class="islot ${done ? 'filled' : have ? 'can' : ''}" data-nav data-do="give" data-b="${b.id}" data-i="${i}" ${st.done || done ? 'disabled' : ''} title="${esc(E.item(s[0]).name)}">${icon(s[0])}<b>${done ? '✔' : `${got}/${s[1]}`}</b></button>`;
+          return `<button class="islot ${done ? 'filled' : have ? 'can' : ''}" data-nav data-do="give" data-b="${b.id}" data-i="${i}" ${st.done || done ? 'disabled' : ''}${tipAttr({ id: s[0], n: s[1] }, `Needs ${s[1]} · you have ${have}`)}>${icon(s[0])}<b>${done ? '✔' : `${got}/${s[1]}`}</b></button>`;
         }).join('') + '</div></div>';
     });
     return { title: '🏛️ Town Hall: Lantern Bundles', body, cls: 'wide' };

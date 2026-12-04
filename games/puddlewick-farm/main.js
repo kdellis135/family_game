@@ -294,7 +294,7 @@
   }
 
   // ================================================================== INPUT
-  const GAME_KEYS = new Set(PF.CONTROLS.flatMap(L => [].concat(L.up, L.down, L.left, L.right, L.use, L.talk, L.cycle)).concat(['Tab', 'Escape']));
+  const GAME_KEYS = new Set(PF.CONTROLS.flatMap(L => [].concat(L.up, L.down, L.left, L.right, L.use, L.talk, L.cycle, L.map || [])).concat(['Tab', 'Escape', 'KeyM']));
   window.addEventListener('keydown', e => {
     if (!running) return;
     if (/input|textarea|select/i.test(e.target.tagName)) return;
@@ -311,7 +311,16 @@
   function bindMouse() {
     const cv = $('cv');
     cv.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.t = performance.now(); });
-    cv.addEventListener('mousedown', e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.t = performance.now(); mouse.clicks.push(e.button === 2 ? 'talk' : 'use'); e.preventDefault(); });
+    cv.addEventListener('mousedown', e => {
+      mouse.x = e.clientX; mouse.y = e.clientY; mouse.t = performance.now(); e.preventDefault();
+      // a click on the minimap opens the big map; any click closes the big map
+      const lp = locals.find(l => l.mouse);
+      if (lp && !lp.menu) {
+        const r = lp.vp.mmRect;
+        if (lp.bigMap || (r && e.clientX >= r.x && e.clientX <= r.x + r.w && e.clientY >= r.y && e.clientY <= r.y + r.h)) { toggleMap(lp); return; }
+      }
+      mouse.clicks.push(e.button === 2 ? 'talk' : 'use');
+    });
     cv.addEventListener('contextmenu', e => e.preventDefault());
     cv.addEventListener('wheel', e => { mouse.wheel += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
   }
@@ -321,7 +330,7 @@
     const any = n => L.some(l => l[n].some(c => keys.has(c)));
     const edge = n => L.some(l => l[n].some(c => pressed.has(c)));
     const k = { up: any('up'), down: any('down'), left: any('left'), right: any('right'), ax: 0, ay: 0,
-      use: edge('use'), useHeld: any('use'), talk: edge('talk'), cycle: edge('cycle'), back: false, pause: false, bag: false };
+      use: edge('use'), useHeld: any('use'), talk: edge('talk'), cycle: edge('cycle'), map: edge('map'), back: false, pause: false, bag: false };
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const gp = pads && pads[lp.pad];
     if (gp && gp.connected) {
@@ -336,9 +345,11 @@
       k.back = pe(2) || pe(4);
       k.pause = pe(9);
       k.bag = pe(8);
+      k.map = k.map || pe(6) || pe(7);
     }
     if (lp.mouse) {
       if (pressed.has('Tab')) k.bag = true;
+      if (pressed.has('KeyM')) k.map = true;
       for (let d = 0; d < 10; d++) if (pressed.has('Digit' + d)) { lp.sel = (d + 9) % 10; lp.nameT = 2; UI.flashName(lp); }
     }
     return k;
@@ -395,6 +406,21 @@
     if (tx === Math.floor(f.x) && ty === Math.floor(f.y)) return null;
     return [tx, ty];
   }
+  // any tile under the mouse (even far away), for the hover label
+  function mouseAnyTile(lp) {
+    if (!lp.mouse || lp.menu || performance.now() - mouse.t > 4000) return null;
+    const vp = lp.vp;
+    if (mouse.x < vp.x || mouse.y < vp.y || mouse.x > vp.x + vp.w || mouse.y > vp.y + vp.h || !vp.cam.init) return null;
+    const r = vp.mmRect; if (r && mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h) return null;
+    return { x: Math.floor(vp.cam.x + (mouse.x - (vp.x + vp.w / 2)) / vp.k), y: Math.floor(vp.cam.y + (mouse.y - (vp.y + vp.h / 2)) / vp.k) };
+  }
+  function toggleMap(lp) { lp.bigMap = !lp.bigMap; FX.play(lp.bigMap ? 'pop' : 'click'); }
+  // first-time help: show "press E to ..." until this computer has used tools a few times
+  const COACH_KEY = 'puddlewickFarm.coachUses';
+  let coachN = +(localStorage.getItem(COACH_KEY) || 0);
+  function coachUsed() { if (coachN < 99) { coachN++; try { localStorage.setItem(COACH_KEY, coachN); } catch (e) { /* ignore */ } } }
+  PF.coachLeft = () => Math.max(0, 6 - coachN);
+
   function faceToward(f, tx, ty) {
     const dx = tx + .5 - f.x, dy = ty + .5 - f.y;
     f.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
@@ -417,7 +443,7 @@
 
     // menus
     if (lp.menu) {
-      f.busy = true;
+      f.busy = true; lp.bigMap = false;
       if (lp.mouse && pressed.has('Escape')) { UI.close(lp); return; }
       if (k.bag && lp.menu.kind === 'backpack') { UI.close(lp); return; }
       menuDirs(lp, k, dt);
@@ -440,6 +466,9 @@
     if (f.fishing && (k.talk || k.use) && !E.isAuth()) { act(lp, { a: 'catch', ok: false }); }
     f.busy = false;
 
+    // the big map: MAP key opens / closes it, USE or TALK closes it too (you can keep walking)
+    if (k.map) toggleMap(lp);
+    else if (lp.bigMap && (k.use || k.talk || k.bag)) { toggleMap(lp); k.use = k.talk = k.bag = false; clicks = []; }
     if (k.cycle) { lp.sel = (lp.sel + 1) % C.hotbar; UI.flashName(lp); }
     if (k.back) { lp.sel = (lp.sel + C.hotbar - 1) % C.hotbar; UI.flashName(lp); }
     if (k.bag) { UI.open(lp, 'backpack', {}); return; }
@@ -468,7 +497,7 @@
     // hold USE to keep swinging (not for fishing)
     if (k.useHeld && !doUse && !E.isWater(A, tx, ty)) { lp.useHold += dt; if (lp.useHold > .42) { lp.useHold = 0; doUse = true; } }
     else if (!k.useHeld) lp.useHold = 0;
-    if (doUse) { lp.useHold = 0; act(lp, { a: 'use', tx, ty, slot: lp.sel, dir: f.dir }); }
+    if (doUse) { lp.useHold = 0; act(lp, { a: 'use', tx, ty, slot: lp.sel, dir: f.dir }); if (lp.use && lp.use.ok) coachUsed(); }
     else if (doTalk) act(lp, { a: 'talk', tx, ty, slot: lp.sel, dir: f.dir });
   }
 
@@ -579,8 +608,38 @@
       if (E.isAuth() && Save.slot && now - saveT > 60000) { saveT = now; if (!E.summary) Save.saveNow(); }
     } catch (err) { console.error(err); }
   }
+  // what's in front of the player, what's in their hand, keys for the labels
+  function prepInfo(lp, f, A) {
+    const vp = lp.vp, P = PF.Info;
+    const L0 = PF.CONTROLS[lp.layouts[0]].show;
+    vp.keys = { use: L0.use, talk: L0.talk, slot1: lp.mouse ? '1' : L0.cycle };
+    vp.mmOpts = { split: locals.length > 1, mapKey: lp.mouse ? 'M' : L0.map };
+    vp.splitTop = locals.length > 1 ? 96 : 50;
+    vp.bottomPad = lp.bottomPad || 170;
+    vp.moving = !!f.moving;
+    vp.bigMap = !!lp.bigMap && !lp.menu;
+    vp.mmOpts.bottom = lp.hotbarPad || 100;
+    lp.el.classList.toggle('mapopen', vp.bigMap);
+    const T = A && vp.target && !lp.menu ? P.tile(f, A, vp.target.x, vp.target.y, lp.sel) : null;
+    vp.tile = T; lp.tile = T;
+    lp.use = A && vp.target ? P.use(f, A, vp.target.x, vp.target.y, lp.sel) : null;
+    vp.betterImg = T && T.switchTo ? P.toolImg(T.switchTo.tool, f) : null;
+    // hover label (mouse) when it's not the target tile
+    const hv = A ? mouseAnyTile(lp) : null;
+    if (hv && !(vp.target && hv.x === vp.target.x && hv.y === vp.target.y)) { vp.hover = hv; vp.hoverTile = P.tile(f, A, hv.x, hv.y, lp.sel); }
+    else { vp.hover = null; vp.hoverTile = null; }
+    // the toolbelt shows the tool it is about to use, in the farmer's hand
+    const st = f.inv[lp.sel];
+    if (st && st.id === 'toolbelt') {
+      const u = lp.use;
+      R.hand[f.id] = u && PF.TOOLS[u.tool] ? SP.tool(u.tool, f.tools[u.tool] || 0, 48) : SP.icon('toolbelt', 48);
+    } else delete R.hand[f.id];
+  }
+
   function draw(now, dt) {
     const { W, H } = R.size();
+    if (PF.MM) PF.MM.tick(now);
+    document.body.classList.toggle('bigmap', locals.some(l => l.bigMap && !l.menu));
     R.clearRect(0, 0, W, H, '#1c2a3a');
     locals.forEach(lp => {
       const f = E.farmerById(lp.fid); if (!f) return;
@@ -590,6 +649,7 @@
       lp.vp.target = lp.sleeping || f.sleeping || lp.fish ? null : lp.target;
       lp.vp.menu = !!lp.menu;
       lp.vp.hint = A && lp.vp.target ? hintFor(lp, f, A) : null;
+      prepInfo(lp, f, A);
       R.drawViewport(lp.vp, now, dt);
       R.drawFishing(lp.vp, lp.fish, now);
       if (lp.fish) R.bobber[f.id] && (R.bobber[f.id].bite = lp.fish.phase !== 'wait');

@@ -21,6 +21,8 @@
     cv.style.width = W + 'px'; cv.style.height = H + 'px';
   };
   R.size = () => ({ W, H });
+  R.ctx = () => g;
+  R.hand = {};      // fid -> picture of what a LOCAL farmer holds right now (the tool the toolbelt will use)
 
   // ================================================================== EFFECTS STATE
   const parts = [], floats = [], gains = [];
@@ -377,7 +379,12 @@
     SP.drawEmoji(g, o.face, x + (dir === 1 ? .03 : dir === 3 ? -.03 : 0), hy, .62, 64);
     if (o.hat) SP.drawEmoji(g, o.hat, x, hy - .3, .46, 48);
     // held item
-    if (o.hold && !o.swing) { const sx = dir === 3 ? -.32 : .32; g.drawImage(o.hold, x + sx - .17, by + .12, .34, .34); }
+    if (o.hold && !o.swing) {
+      const hx = x + (dir === 3 ? -.36 : .36), hy = by + .3;
+      g.fillStyle = 'rgba(255,255,255,.88)'; g.beginPath(); g.arc(hx, hy, .25, 0, TAU); g.fill();
+      if (o.holdCol) { g.strokeStyle = o.holdCol; g.lineWidth = .045; g.stroke(); }
+      g.drawImage(o.hold, hx - .22, hy - .22, .44, .44);
+    }
     if (o.swing) {
       const k = clamp(o.swing.t / .32, 0, 1);
       const d = o.swing.dir != null ? o.swing.dir : dir;
@@ -483,12 +490,21 @@
       }
     }
     // target highlight
+    if (vp.hover && !vp.menu && !vp.bigMap) {
+      const hv = vp.hover;
+      g.setLineDash([.12, .1]); g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = .05;
+      rr(g, hv.x + .06, hv.y + .06, .88, .88, .14); g.stroke(); g.setLineDash([]);
+    }
     if (vp.target && !vp.menu) {
       const tg = vp.target, pulse = .7 + Math.sin(t * 6) * .3;
-      g.strokeStyle = `rgba(255,255,255,${pulse})`; g.lineWidth = .07;
+      const T = vp.tile, u = T && T.use;
+      const bad = T && ((u && u.tool === 'item' && !u.ok) || (u && !u.ok) || T.warn && !T.talk);
+      const good = T && ((u && u.ok && u.verb) || T.talk);
+      if (good || bad) { g.fillStyle = bad ? 'rgba(255,140,60,.22)' : 'rgba(120,255,160,.2)'; rr(g, tg.x + .04, tg.y + .04, .92, .92, .16); g.fill(); }
+      g.strokeStyle = `rgba(255,255,255,${pulse})`; g.lineWidth = .09;
       rr(g, tg.x + .04, tg.y + .04, .92, .92, .16); g.stroke();
-      g.strokeStyle = f.color; g.lineWidth = .035; g.globalAlpha = .9;
-      rr(g, tg.x + .1, tg.y + .1, .8, .8, .12); g.stroke(); g.globalAlpha = 1;
+      g.strokeStyle = bad ? '#ff8a3d' : f.color; g.lineWidth = .05; g.globalAlpha = .95;
+      rr(g, tg.x + .11, tg.y + .11, .78, .78, .12); g.stroke(); g.globalAlpha = 1;
     }
     // buildings
     A.buildings.forEach(b => {
@@ -529,6 +545,11 @@
     lighting(vp, A, t, ox, oy, x0, x1, y0, y1);
     // screen-space labels
     labels(vp, A, t, ox, oy);
+    // minimap (corner) or the big map
+    if (PF.MM && !vp.menu) {
+      if (vp.bigMap) { PF.MM.drawBig(g, vp, f, A, now, vp.mmOpts || {}); vp.mmRect = null; }
+      else vp.mmRect = vp.noMini ? null : PF.MM.drawMini(g, vp, f, A, now, vp.mmOpts || {});
+    } else vp.mmRect = null;
     g.restore();
   };
 
@@ -580,9 +601,9 @@
     else if (d.k === 'f') {
       const o = d.f, p = d.p;
       const sel = o.inv && o.inv[o.sel];
-      const hold = sel && sel.id !== 'toolbelt' ? SP.icon(sel.id, 48) : null;
+      const hold = R.hand[o.id] || (sel ? SP.icon(sel.id, 48) : null);
       const sw = R.anim[o.id];
-      drawPerson(p.x, p.y, { face: o.avatar, shirt: o.color, pants: '#4a5a8a', straps: SP.dark(o.color, .3), hat: o.hat ? (PF.ITEMS[o.hat] || {}).icon : null, dir: p.dir != null ? p.dir : o.dir, moving: p.moving != null ? p.moving : o.moving, hold, swing: sw ? { tool: sw.tool, t: sw.t, dir: sw.dir, lvl: o.tools ? o.tools[sw.tool] || 0 : 0 } : null }, t);
+      drawPerson(p.x, p.y, { face: o.avatar, shirt: o.color, pants: '#4a5a8a', straps: SP.dark(o.color, .3), hat: o.hat ? (PF.ITEMS[o.hat] || {}).icon : null, dir: p.dir != null ? p.dir : o.dir, moving: p.moving != null ? p.moving : o.moving, hold, holdCol: o.color, swing: sw ? { tool: sw.tool, t: sw.t, dir: sw.dir, lvl: o.tools ? o.tools[sw.tool] || 0 : 0 } : null }, t);
       if (o.energy <= 0) SP.drawEmoji(g, '💤', p.x + .3, p.y - 1.6 + Math.sin(t * 2) * .05, .3, 32);
     }
   }
@@ -750,14 +771,9 @@
       g.fillStyle = 'rgba(255,255,255,.92)'; rr(g, sx - w / 2, sy - fs * .7, w, fs * 1.4, fs * .7); g.fill();
       g.fillStyle = '#5a3f7a'; g.fillText(name, sx, sy + 1);
     });
-    // tool hint badge on the target tile
-    if (vp.target && vp.hint && !vp.menu) {
-      const [sx, sy] = toS(vp.target.x + 1, vp.target.y);
-      const r = Math.max(13, k * .2);
-      g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.arc(sx - 2, sy + 2, r, 0, TAU); g.fill();
-      g.strokeStyle = me ? me.color : '#3fa7ff'; g.lineWidth = 2.5; g.stroke();
-      g.drawImage(vp.hint, sx - 2 - r * .75, sy + 2 - r * .75, r * 1.5, r * 1.5);
-    }
+    // what's on the target tile, and what USE / TALK would do there
+    if (vp.tile && vp.target && !vp.menu && !vp.bigMap) tileLabel(vp, A, t, toS, me, fs, false);
+    if (vp.hoverTile && vp.hover && !vp.menu && !vp.bigMap) tileLabel(vp, A, t, toS, me, fs, true);
     floats.forEach(fl => {
       let wx, wy;
       if (fl.fid) { const o = E.farmerById(fl.fid); if (!o || o.area !== A.id) return; const p = R.posOf(o); wx = p.x; wy = p.y - 2.1; }
@@ -783,6 +799,72 @@
       g.drawImage(SP.icon(q.id, 48), sx - s / 2, sy - s / 2, s, s);
       g.font = `700 ${fs}px Fredoka, sans-serif`; g.lineWidth = 3.5; g.strokeStyle = '#fff'; g.fillStyle = '#2e7d32';
       g.strokeText('+' + q.n, sx + s * .55, sy + s * .25); g.fillText('+' + q.n, sx + s * .55, sy + s * .25);
+    });
+    g.globalAlpha = 1;
+  }
+
+  // ------------------------------------------------------------------ the label next to the target tile
+  // lines: { t: text, col, b: bold, key: 'E', img: canvas }
+  function tileLines(vp, T, far) {
+    const K = vp.keys || {}, L = [];
+    L.push({ t: `${T.e ? T.e + ' ' : ''}${T.title}`, b: 1, col: '#23304a', img: T.img ? SP.icon(T.img, 48) : null });
+    if (T.status) L.push({ t: T.status, col: T.statusCol || '#5a5f73' });
+    if (far) { L.push({ t: '👣 Walk closer to use it', col: '#6b6f80' }); return L; }
+    const u = T.use;
+    if (T.switchTo) L.push({ key: K.slot1, t: `Hold 🧰 Toolbelt to ${T.switchTo.verb.charAt(0).toLowerCase() + T.switchTo.verb.slice(1)}`, col: '#c25e00', img: vp.betterImg });
+    if (u && u.verb && u.ok) L.push({ key: K.use, t: u.verb, col: '#2e7d32', img: vp.hint });
+    else if (u && u.warn) L.push({ t: u.warn, col: '#c0392b' });
+    if (T.talk) L.push({ key: K.talk, t: T.talk, col: '#5a3f7a' });
+    if (T.warn) L.push({ t: T.warn, col: '#c0392b' });
+    if (T.hint) L.push({ t: T.hint, col: '#2e7d32' });
+    return L;
+  }
+  function tileLabel(vp, A, t, toS, me, fs0, far) {
+    const T = far ? vp.hoverTile : vp.tile, tg = far ? vp.hover : vp.target;
+    if (T.plain && (far || vp.moving)) return;          // plain grass: only when standing still
+    const L = tileLines(vp, T, far);
+    const fs = Math.round(Math.max(14, Math.min(19, vp.k * .27)) * (far ? .9 : 1));
+    const lh = fs * 1.5, padX = fs * .7, padY = fs * .45, ic = fs * 1.25;
+    let w = 0;
+    L.forEach(l => {
+      g.font = `${l.b ? 700 : 600} ${l.b ? fs + 1 : fs}px Fredoka, sans-serif`;
+      l.w = g.measureText(l.t).width + (l.img ? ic + 6 : 0);
+      if (l.key) { g.font = `700 ${fs - 2}px Fredoka, sans-serif`; l.kw = g.measureText(l.key).width + fs * .7; l.w += l.kw + 6; }
+      w = Math.max(w, l.w);
+    });
+    w += padX * 2; const h = L.length * lh + padY * 2;
+    // place it on the far side of the tile (away from the farmer) so it never covers them
+    const [cx, cy] = toS(tg.x + .5, tg.y + .5), k = vp.k;
+    const mp = me ? R.posOf(me) : null;
+    const [px, py] = mp ? toS(mp.x, mp.y - .8) : [cx, cy + k];
+    const dx = cx - px, dy = cy - py;
+    const pb = { x0: px - k * .55, x1: px + k * .55, y0: py - k * 1.2, y1: py + k * .95 };   // the farmer + name tag
+    let x, y;
+    if (Math.abs(dy) >= Math.abs(dx)) { x = cx - w / 2; y = dy < 0 ? Math.min(cy - k * .6, pb.y0 - 6) - h : Math.max(cy + k * .6, pb.y1 + 6); }
+    else { y = cy - h / 2 - k * .2; x = dx > 0 ? cx + k * .6 : cx - k * .6 - w; }
+    const top = vp.y + (vp.splitTop || 50), bottom = vp.y + vp.h - (vp.bottomPad || 150);
+    x = clamp(x, vp.x + 8, vp.x + vp.w - w - 8); y = clamp(y, top, Math.max(top, bottom - h));
+    // still on top of the farmer? flip to the other side of them
+    if (x < pb.x1 && x + w > pb.x0 && y < pb.y1 && y + h > pb.y0) {
+      if (Math.abs(dy) >= Math.abs(dx)) y = dy < 0 ? pb.y1 + 6 : pb.y0 - h - 6; else x = dx > 0 ? pb.x0 - w - 6 : pb.x1 + 6;
+      x = clamp(x, vp.x + 8, vp.x + vp.w - w - 8); y = clamp(y, top, Math.max(top, bottom - h));
+    }
+    g.globalAlpha = far ? .88 : .96;
+    g.fillStyle = 'rgba(35,48,74,.25)'; rr(g, x + 2, y + 4, w, h, 14); g.fill();
+    g.fillStyle = '#fffdf6'; rr(g, x, y, w, h, 14); g.fill();
+    g.strokeStyle = far ? '#b8bfd0' : (me ? me.color : '#3fa7ff'); g.lineWidth = 3; g.stroke();
+    g.textAlign = 'left'; g.textBaseline = 'middle';
+    L.forEach((l, i) => {
+      let lx = x + padX; const ly = y + padY + lh * i + lh / 2;
+      if (l.key) {
+        g.font = `700 ${fs - 2}px Fredoka, sans-serif`;
+        g.fillStyle = '#23304a'; rr(g, lx, ly - fs * .62, l.kw, fs * 1.24, 6); g.fill();
+        g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(l.key, lx + l.kw / 2, ly + 1); g.textAlign = 'left';
+        lx += l.kw + 6;
+      }
+      if (l.img) { g.drawImage(l.img, lx, ly - ic / 2, ic, ic); lx += ic + 6; }
+      g.font = `${l.b ? 700 : 600} ${l.b ? fs + 1 : fs}px Fredoka, sans-serif`;
+      g.fillStyle = l.col || '#23304a'; g.fillText(l.t, lx, ly + 1);
     });
     g.globalAlpha = 1;
   }

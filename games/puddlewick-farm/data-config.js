@@ -36,15 +36,16 @@ PF.CONFIG = {
  * KEYS for each player sitting at the same keyboard.
  * Codes are KeyboardEvent.code names (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values).
  *   use   = use tool / plant / harvest      talk = talk, open, pick up, backpack     cycle = next hotbar item
+ *   map   = open / close the big map (alone at a computer, M works too)
  * With only one player at a computer, layouts 0 and 1 both work and the mouse works too.
  */
 PF.CONTROLS = [
-  { name: 'WASD',   up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], use: ['KeyE', 'Space'], talk: ['KeyQ'], cycle: ['KeyR'],
-    show: { move: 'W A S D', use: 'E', talk: 'Q', cycle: 'R' } },
-  { name: 'Arrows', up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], use: ['Slash', 'Enter'], talk: ['Period'], cycle: ['Comma'],
-    show: { move: '← ↑ → ↓', use: '/', talk: '.', cycle: ',' } },
-  { name: 'IJKL',   up: ['KeyI'], down: ['KeyK'], left: ['KeyJ'], right: ['KeyL'], use: ['KeyU'], talk: ['KeyO'], cycle: ['KeyP'],
-    show: { move: 'I J K L', use: 'U', talk: 'O', cycle: 'P' } },
-  { name: 'Numpad', up: ['Numpad8'], down: ['Numpad5', 'Numpad2'], left: ['Numpad4'], right: ['Numpad6'], use: ['Numpad0'], talk: ['Numpad7'], cycle: ['Numpad9'],
-    show: { move: 'Num 8 4 5 6', use: 'Num 0', talk: 'Num 7', cycle: 'Num 9' } },
+  { name: 'WASD',   up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], use: ['KeyE', 'Space'], talk: ['KeyQ'], cycle: ['KeyR'], map: ['KeyF'],
+    show: { move: 'W A S D', use: 'E', talk: 'Q', cycle: 'R', map: 'F' } },
+  { name: 'Arrows', up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], use: ['Slash', 'Enter'], talk: ['Period'], cycle: ['Comma'], map: ['Quote', 'ShiftRight'],
+    show: { move: '← ↑ → ↓', use: '/', talk: '.', cycle: ',', map: "'" } },
+  { name: 'IJKL',   up: ['KeyI'], down: ['KeyK'], left: ['KeyJ'], right: ['KeyL'], use: ['KeyU'], talk: ['KeyO'], cycle: ['KeyP'], map: ['KeyH'],
+    show: { move: 'I J K L', use: 'U', talk: 'O', cycle: 'P', map: 'H' } },
+  { name: 'Numpad', up: ['Numpad8'], down: ['Numpad5', 'Numpad2'], left: ['Numpad4'], right: ['Numpad6'], use: ['Numpad0'], talk: ['Numpad7'], cycle: ['Numpad9'], map: ['NumpadAdd', 'Numpad1'],
+    show: { move: 'Num 8 4 5 6', use: 'Num 0', talk: 'Num 7', cycle: 'Num 9', map: 'Num +' } },
 ];
