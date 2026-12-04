@@ -50,6 +50,9 @@
 
     result(st) { return { scores: st.score.slice(), labels: st.score.map(s => `${s} pts`) }; },
 
+    soloGoal: 'Score 15 points with your 3 coconuts!',
+    soloWin: st => st.score[0] >= 15,
+
     bot(st, s) {
       if (st.k[s] >= THROWS || st.fly[s]) return false;
       if (st.hold[s] == null) return st.t > 0.5 + s * 0.3;

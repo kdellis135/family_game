@@ -41,6 +41,9 @@
 
     result(st) { return { scores: st.score.slice(), labels: st.score.map(s => `${s} pts`) }; },
 
+    soloGoal: 'Score 180 points in 3 spins!',
+    soloWin: st => st.score[0] >= 180,
+
     bot(st, s) {
       if (st.phase !== 'spin' || st.stop[s] != null || st.t < st.rs + 0.6) return false;
       return diff(angle(st, s, st.t), st.target) < 8 + s * 4;

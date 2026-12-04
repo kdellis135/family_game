@@ -55,6 +55,9 @@
 
     result(st) { return { scores: st.score.slice(), labels: st.score.map(s => `${s} pts`) }; },
 
+    soloGoal: 'Drum up 30 points!',
+    soloWin: st => st.score[0] >= 30,
+
     bot(st, s) {
       return st.notes.some((nt, i) => st.hit[s][i] === -1 && Math.abs(st.t - (nt + (s - 1.5) * 0.02)) < 0.03);
     },

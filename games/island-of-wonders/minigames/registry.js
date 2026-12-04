@@ -23,7 +23,7 @@
  *     maxTime: 30,                      safety limit in seconds
  *     pressSound: 'tick',               (optional) sound played instantly on YOUR computer when you press
  *
- *     init(ctx) → st      ctx = { n, players: [{ name, avatar, color }], mode: 'ffa'|'duel'|'coop', boss: bool }
+ *     init(ctx) → st      ctx = { n, players: [{ name, avatar, color }], mode: 'ffa'|'duel'|'coop'|'solo', boss: bool }
  *                         The framework adds st.t (seconds since start) and st.fx (sound events).
  *     input(st, slot, down)   player number `slot` (0..n-1) pressed (down=true) or released (down=false)
  *     tick(st, dt)        move the game forward dt seconds (st.t is already updated). Set st.over = true to end.
@@ -34,8 +34,11 @@
  *                           v.t     = smooth time to draw with (use it instead of st.t for moving things)
  *                           v.keys  = key label per slot on THIS computer ('Q', 'Space'...) or null if remote
  *                           v.local = an object you may use to remember things between frames on this computer
- *     bot(st, slot) → bool    (optional) should a computer player hold the button right now? Used for testing
- *                             and when someone's computer disconnects. Without it the bot presses randomly.
+ *     bot(st, slot) → bool    (optional) should a PERFECT computer player hold the button right now? Used by the
+ *                             🤖 CPU island buddies, for testing, and when someone's computer disconnects. game.js adds
+ *                             human-like reaction lag and mistakes on top (BOT_SKILL). Without it the bot presses randomly.
+ *     soloGoal: 'Score 15 points!'  (ffa only) the target when ONE player is alone on the island (no buddies)
+ *     soloWin(st) → bool            (ffa only) did the solo player reach soloGoal? (ctx.mode is 'solo' then)
  *   });
  *
  * HELPERS

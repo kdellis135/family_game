@@ -209,7 +209,7 @@
       const r = order.indexOf(i);
       el.querySelector('.rank').textContent = ['1st', '2nd', '3rd', '4th'][r];
       el.querySelector('.rank').className = 'rank r' + r;
-      el.querySelector('.tag').innerHTML = p.away ? '💤 away' : (S.mode === 'online' ? (Net.isMine(p) ? '🖥️ here' : '📡') : '');
+      el.querySelector('.tag').innerHTML = p.bot ? '<span class="cpu">🤖 CPU</span>' : p.away ? '💤 away' : (S.mode === 'online' ? (Net.isMine(p) ? '🖥️ here' : '📡') : '');
       floatDiff(el, i, p.coins - (lastCoins[i] ?? p.coins), '🪙');
       floatDiff(el, i, p.stars - (lastStars[i] ?? p.stars), '⭐', true);
       lastCoins[i] = p.coins; lastStars[i] = p.stars;
@@ -349,7 +349,8 @@
     readyAt = performance.now() + (P.delay || 0) / SPEED();
     clearTimeout(autoTimer);
     const mine = canAct(P);
-    const waitTxt = mine ? '' : `<p class="waiting">⏳ Waiting for ${P.pi >= 0 ? who(P.pi) : 'the players'}…</p>`;
+    const botP = P.pi >= 0 && S.players[P.pi] && S.players[P.pi].bot;
+    const waitTxt = mine ? '' : botP ? `<p class="waiting">🤖 ${who(P.pi)} is thinking…</p>` : `<p class="waiting">⏳ Waiting for ${P.pi >= 0 ? who(P.pi) : 'the players'}…</p>`;
     const btns = P.buttons || [];
     const single = btns.length === 1;
     const btnHtml = btns.map((b, k) => {
@@ -532,7 +533,7 @@
       return `<div class="rcard" style="--pc:${p.color}; animation-delay:${k * .15}s">
         <div class="r-av" style="background:${Family.lighten(p.color, .6)}">${r.place === 0 ? '<span class="crown">👑</span>' : ''}<span class="r-hat">${p.hat || ''}</span>${p.avatar}</div>
         <div>
-          <div class="r-name" style="color:${p.color}">${esc(p.name)}</div>
+          <div class="r-name" style="color:${p.color}">${esc(p.name)}${p.bot ? ' <small class="cpu">🤖 CPU buddy</small>' : ''}</div>
           <div class="r-detail">${r.bonus.length ? 'Bonus: ' + r.bonus.map(b => `${b.icon} ${esc(b.name)}`).join(', ') : ''}</div>
           <div class="awards">${r.awards.map(a => `<div class="award">${a.icon} ${esc(a.title)}<small>${esc(a.desc)}</small></div>`).join('')}</div>
           ${st && st.length ? `<div class="new-stamps">📔 New passport stamp${st.length > 1 ? 's' : ''}: ${st.map(s => `<span title="${esc(s.desc)}">${s.icon} ${esc(s.name)}</span>`).join('')}</div>` : ''}

@@ -442,3 +442,13 @@ kbd { font-family: var(--font); background: #eef1f7; border-radius: 6px; padding
   #dockBtns { align-items: stretch; }
   .shop { grid-template-columns: 1fr; }
 }
+
+/* ---------- CPU island buddies ---------- */
+.buddies { display: flex; flex-direction: column; gap: 8px; }
+.bud-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.bud-row .len-btn:disabled { opacity: .4; cursor: not-allowed; }
+.bud-lbl { font-weight: 700; color: var(--ink-soft); }
+.bud-hint { margin: 0; color: var(--ink-soft); font-size: .9rem; }
+.pcard .tag .cpu, .r-name .cpu { background: #eef1f6; color: #5b6888; border-radius: 999px; padding: .05em .5em; font-weight: 700; }
+.r-name .cpu { font-size: .7em; vertical-align: middle; }
+.mgi-goal { font-size: 1.15rem; background: #fff7d6; border: 2px solid #ffd166; border-radius: 12px; padding: 6px 12px; margin: 6px auto; display: inline-block; }

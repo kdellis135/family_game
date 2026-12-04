@@ -55,6 +55,10 @@
       };
     },
 
+    // alone? (see registry.js) the goal to beat
+    soloGoal: 'Catch all 3 squawks, on average in under 0.6 seconds!',
+    soloWin: st => st.pts[0] >= ROUNDS && st.total[0] <= 0.6 * ROUNDS,
+
     bot(st, s) {
       if (st.phase !== 'fire' || st.react[s] != null) return false;
       const delay = 0.22 + ((st.round * 7 + s * 13) % 10) / 22;   // different but steady per round

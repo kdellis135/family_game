@@ -8,7 +8,7 @@ Browser games for the whole family to play together on one computer: up to 4 pla
 
 | Game | Type | Players |
 |------|------|---------|
-| 🏝️ **Island of Wonders** | Party board game (Mario-Party style). Pick your path across a branching island map, buy ⭐ Stars, use magic items, play a real-time mini-game after every round, team up against bosses, and collect stamps and hats in your Island Passport. One computer or online. Nobody is ever knocked out, and everyone gets an award. | 2–4 |
+| 🏝️ **Island of Wonders** | Party board game (Mario-Party style). Pick your path across a branching island map, buy ⭐ Stars, use magic items, play a real-time mini-game after every round, team up against bosses, and collect stamps and hats in your Island Passport. Play alone with friendly 🤖 CPU island buddies (Easy/Normal), or solo against 🎯 target scores. One computer or online. Nobody is ever knocked out, and everyone gets an award. | 1–4 |
 | 🏎️ **Rainbow Rally** | Racing game. 1–4 racers on one keyboard, or online across several computers. Drift, boost, grab mystery boxes and dodge silly bananas on 4 tracks. Players who fall behind get catch-up help, and everyone gets an award. | 1–4 |
 | ✈️ **Sky Squad** | Co-op aircraft shooter. 1–4 pilots on one keyboard, online, or both. Fly through 5 themed stages, pop silly robots into stars and coins, rescue teammates, upgrade planes in the hangar and beat 5 big bosses together. Easy mode is made for young kids. | 1–4 |
 

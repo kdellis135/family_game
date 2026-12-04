@@ -298,6 +298,20 @@ window.CONTENT = {
     { id: 'allgames', icon: '🎪', name: 'Tried Them All',   desc: 'Play every mini-game at least once', check: (g, l) => window.MiniGames && MiniGames.list.every(m => l.minigamesPlayed[m.id]) },
   ],
 
+  /*
+   * ------------------------------------------------------------------ ISLAND BUDDIES (computer players)
+   * Friendly CPU players that fill empty seats (pick how many on the start screen).
+   * They only live on the host computer, never get Passport stamps, and always show a 🤖 badge.
+   * `says` = little lines they show while thinking. Add a buddy by copying a line.
+   */
+  buddies: [
+    { name: 'Shelly', avatar: '🐢', hat: '🌺', says: ['Slow and steady!', 'Hmm, let me think…', 'Shell yeah!'] },
+    { name: 'Coco',   avatar: '🦜', hat: '🎀', says: ['Squawk! My turn!', 'Ooh, shiny!', 'Polly wants a Star!'] },
+    { name: 'Mango',  avatar: '🐒', hat: '🧢', says: ['Banana power!', 'Ooh ooh, ah ah!', 'Wheee!'] },
+    { name: 'Bubbles', avatar: '🐬', hat: '⭐', says: ['Splash!', 'Eee-eee! Let\'s go!', 'Swimming along…'] },
+    { name: 'Sandy',  avatar: '🦀', hat: '👒', says: ['Pinch pinch!', 'Sideways is the best way!', 'Clickety-clack!'] },
+  ],
+
   // Token hats you unlock with stamps (null = everybody has it). Pick one in the 📔 Passport.
   hats: [
     { icon: '',   name: 'No hat',       stamp: null },

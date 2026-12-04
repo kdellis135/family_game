@@ -60,6 +60,9 @@
 
     result(st) { return { scores: st.score.slice(), labels: st.score.map(s => `${s} hops`) }; },
 
+    soloGoal: 'Hop over 7 out of every 10 crabs!',
+    soloWin: st => st.score[0] >= Math.ceil(st.crabs.length * 0.7),
+
     bot(st, s) {
       return st.crabs.some((c, i) => {
         if (st.res[s][i]) return false;

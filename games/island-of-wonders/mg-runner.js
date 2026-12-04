@@ -109,7 +109,7 @@
   function begin(m) {
     seq = m.seq; def = MiniGames.byId[m.id]; live = null; lastFx = 0; local = {}; phase = ''; down = {}; botDown = {};
     try { preview = def.init({ n: m.slots.length, players: ctxPlayers(), mode: m.mode, boss: !!m.boss }); preview.t = 0; } catch (e) { preview = null; }
-    const tag = m.boss ? `👹 BOSS: ${esc(m.boss.name)}` : m.mode === 'duel' ? '⚔️ DUEL' : def.kind === 'coop' ? '🤝 TEAM GAME' : '🎉 EVERYONE PLAYS';
+    const tag = m.boss ? `👹 BOSS: ${esc(m.boss.name)}` : m.mode === 'duel' ? '⚔️ DUEL' : m.mode === 'solo' ? '🎯 SOLO CHALLENGE' : def.kind === 'coop' ? '🤝 TEAM GAME' : '🎉 EVERYONE PLAYS';
     $('#mgTitle').innerHTML = `<span class="mg-ic">${def.icon}</span> ${esc(def.name)} <span class="mg-tag">${tag}</span>`;
     const ctl = { tap: '👆 TAP', mash: '👊 MASH', hold: '✊ HOLD & LET GO' }[def.control] || '';
     $('#mgIntro').innerHTML = `
@@ -118,6 +118,7 @@
         <h2>${esc(def.name)}</h2>
         <div class="mgi-tag">${tag} · ${ctl}</div>
         <p class="mgi-how">${esc(def.howto)}</p>
+        ${m.mode === 'solo' && m.goal ? `<p class="mgi-goal">🎯 Your goal: <b>${esc(m.goal)}</b></p>` : ''}
         <div class="mg-chips"></div>
         <p class="mgi-hint">Press <b>your key</b> to practice and get ready!</p>
         <div class="mgi-timer"><i></i></div>
@@ -135,7 +136,7 @@
       return `<div class="mg-chip ${ready ? 'ready' : ''}" data-pi="${pi}" style="--pc:${p.color}">
         <span class="mc-av" style="background:${Family.lighten(p.color, .55)}">${p.avatar}</span>
         <span class="mc-name">${esc(p.name)}</span>
-        ${key ? `<kbd>${key}</kbd>` : p.away ? '<small>🤖 auto</small>' : '<small>📡 online</small>'}
+        ${key ? `<kbd>${key}</kbd>` : p.bot ? '<small>🤖 CPU</small>' : p.away ? '<small>🤖 auto</small>' : '<small>📡 online</small>'}
         <span class="mc-ready">${ready ? '✅ Ready!' : '…'}</span></div>`;
     }).join('');
     if (box.dataset.h !== html) { box.innerHTML = html; box.dataset.h = html; }
@@ -145,7 +146,7 @@
     $('#mgLegend').innerHTML = S.mg.slots.map(pi => {
       const p = S.players[pi];
       const key = Keys.labelFor(S, pi);
-      return `<div class="mg-leg" style="--pc:${p.color}"><span>${p.avatar}</span>${esc(p.name)} ${key ? `<kbd>${key}</kbd>` : p.away ? '🤖' : '📡'}</div>`;
+      return `<div class="mg-leg" style="--pc:${p.color}"><span>${p.avatar}</span>${esc(p.name)} ${key ? `<kbd>${key}</kbd>` : p.bot ? '<small>🤖 CPU</small>' : p.away ? '🤖' : '📡'}</div>`;
     }).join('') + (Keys.local(S).length === 1 ? '<div class="mg-leg tip">🖱️ Mouse click works too!</div>' : '');
   }
 

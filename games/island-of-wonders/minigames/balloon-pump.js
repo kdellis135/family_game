@@ -36,6 +36,9 @@
       };
     },
 
+    soloGoal: 'Pump your balloon until it POPS before the time runs out!',
+    soloWin: st => st.pop[0] != null,
+
     bot(st, s) { return (st.t * (6 + s)) % 1 < 0.5; },
 
     draw(g, st, v) {

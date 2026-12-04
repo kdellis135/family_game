@@ -52,20 +52,35 @@
    *   delay = ms before buttons work (stops accidental presses)   auto = answer by itself after `secs`
    * Resolves with the chosen value.
    */
+  //   kind = what sort of decision it is (CPU buddies use it to decide, see botChoose)
+  //   bot  = host-only hints for CPU buddies (e.g. the quiz answer). Never sent to other computers.
   function ask(spec) {
     return new Promise(resolve => {
       const id = (S.promptSeq = (S.promptSeq || 0) + 1);
+      const hint = spec.bot || {};
       const P = Object.assign({ pi: -1, style: 'modal' }, spec, { id });
+      delete P.bot;
       S.prompt = P;
       const valid = new Set([...(P.buttons || []).filter(b => !b.disabled).map(b => b.value), ...(P.arrows || []).map(a => a.value)]);
-      pend = { id, resolve, valid, timer: null };
+      pend = { id, resolve, valid, timer: null, botTimer: null };
       if (P.auto) pend.timer = setTimeout(() => settle(id, P.auto.value), T(P.auto.secs * 1000));
+      const bp = P.pi >= 0 && S.players[P.pi] && S.players[P.pi].bot ? S.players[P.pi] : null;
+      if (bp) {
+        pend.botTimer = setTimeout(() => {
+          if (!pend || pend.id !== id) return;
+          let v;
+          try { v = botChoose(P, bp, hint); } catch (e) { console.warn('[island] buddy', e); }
+          if (!valid.has(v)) v = fallbackChoice(P);
+          settle(id, v);
+        }, T(botDelay(P)));
+      }
       sync();
     });
   }
   function settle(id, v) {
     if (!pend || pend.id !== id) return;
     clearTimeout(pend.timer);
+    clearTimeout(pend.botTimer);
     const r = pend.resolve;
     pend = null;
     S.prompt = null;
@@ -82,6 +97,131 @@
     if (P.pi >= 0 && !ownsPlayer(from, P.pi)) return;
     if (!pend.valid.has(msg.v)) return;
     settle(pend.id, msg.v);
+  }
+
+  // ================================================================== CPU island buddies (host only)
+  /*
+   * Buddies answer their own prompts after a short "thinking" pause, so everyone can watch what they do.
+   * level 'easy' = makes more silly choices and plays mini-games slower; 'normal' = plays sensibly.
+   */
+  function botDelay(P) {
+    const btns = (P.buttons || []).filter(b => !b.disabled);
+    let ms;
+    if (P.wheel) ms = 900;                                     // let the wheel finish spinning first
+    else if (P.kind === 'turn') ms = 750 + rnd(450);
+    else if (P.kind === 'path' || P.kind === 'custom') ms = 900 + rnd(500);
+    else if (btns.length <= 1) ms = 1300 + rnd(500);         // an info box: give people time to read it
+    else ms = 1300 + rnd(800);                                 // a real choice
+    return (P.delay || 0) + ms;
+  }
+  function fallbackChoice(P) {
+    const ok = (P.buttons || []).filter(b => !b.disabled);
+    const prim = ok.find(b => b.primary);
+    if (prim) return prim.value;
+    if (ok.length) return ok[0].value;
+    if (P.arrows && P.arrows.length) return P.arrows[0].value;
+    return undefined;
+  }
+  const starCost = () => mods().starCost || CFG.starCost;
+  const starDist = id => { const d = dists(id)[S.star]; return d == null ? 99 : d; };
+  const chance = x => Math.random() < x;
+
+  function botChoose(P, p, hint) {
+    const easy = p.level === 'easy';
+    const ok = (P.buttons || []).filter(b => !b.disabled);
+    const has = v => ok.some(b => b.value === v);
+    const rich = p.coins >= starCost();
+    const others = () => S.players.map((q, i) => i).filter(i => S.players[i] !== p);
+    switch (P.kind) {
+      case 'turn': {      // roll, or use an item first?
+        if (easy && chance(0.35)) return 'roll';
+        const d = starDist(p.node), max = mods().dieMax || CFG.dieMax;
+        const slot = id => { const b = ok.find(x => String(x.value).startsWith('item:') && p.items[+String(x.value).split(':')[1]] === id); return b && b.value; };
+        const pi = S.players.indexOf(p);
+        const closer = others().filter(i => starDist(S.players[i].node) + 4 < d);
+        const tries = [
+          [rich && d > 3, 'carpet'],
+          [rich && d >= 1 && d <= max, 'custom'],
+          [rich && closer.length && S.players.length > 1 && pi >= 0, 'swap'],
+          [d > 12, 'compass'],
+          [rich && d > max * 0.6, 'triple'],
+          [rich && d > max * 0.6, 'double'],
+          [!rich && p.coins < starCost() - 6, 'magnet'],
+          [chance(0.15), 'double'],
+        ];
+        for (const [want, id] of tries) { const v = want && slot(id); if (v) return v; }
+        return 'roll';
+      }
+      case 'custom': {    // pick a number: exactly far enough to pass the Star, if we can buy it
+        const d = starDist(p.node);
+        const nums = ok.map(b => b.value);
+        if (rich && nums.includes(d)) return d;
+        return Math.max(...nums);
+      }
+      case 'swap': {
+        const vals = ok.map(b => b.value);
+        return vals.slice().sort((a, b) => starDist(S.players[a].node) - starDist(S.players[b].node))[0];
+      }
+      case 'path': {
+        const ex = P.arrows || [];
+        if ((easy && chance(0.3)) || p.coins < starCost() - 8 && chance(0.5)) return pick(ex).value;
+        return ex.slice().sort((a, b) => starDist(a.value) - starDist(b.value))[0].value;
+      }
+      case 'rocket': {
+        const ex = P.arrows || [];
+        if (!rich || (easy && chance(0.4))) return pick(ex).value;
+        return ex.slice().sort((a, b) => starDist(a.value) - starDist(b.value))[0].value;
+      }
+      case 'star': return has('buy') ? 'buy' : 'no';
+      case 'shop': {
+        if (p.items.length >= CFG.bagSize) return 'no';
+        const pref = ['carpet', 'compass', 'triple', 'custom', 'double', 'clover', 'magnet', 'swap'];
+        const buyable = ok.filter(b => b.value !== 'no').map(b => ({ v: b.value, price: hint.prices ? hint.prices[b.value] : ITEM(b.value).price }))
+          .sort((a, b) => pref.indexOf(a.v) - pref.indexOf(b.v));
+        for (const b of buyable) {
+          if (b.v === 'swap' && S.players.length < 2) continue;
+          if (p.coins - b.price >= starCost() || (b.price <= 6 && chance(easy ? 0.5 : 0.3))) return b.v;
+        }
+        return 'no';
+      }
+      case 'quiz': {
+        const right = hint.answer;
+        if (right != null && chance(easy ? 0.55 : 0.8)) return right;
+        const wrong = ok.map(b => b.value).filter(v => v !== right);
+        return wrong.length ? pick(wrong) : right;
+      }
+      case 'challenge': return chance(0.75) ? 'yes' : 'no';
+      case 'duelPick': return pick(ok).value;
+      case 'shareDuel': return chance(0.45) && ok.length > 1 ? ok[0].value : -1;
+      case 'wonder': {
+        const spare = p.coins - starCost();
+        if (spare >= 20 && has(10)) return 10;
+        if (spare >= 8 && has(6)) return 6;
+        if (spare >= 3 && has(3) && chance(0.6)) return 3;
+        if (p.coins >= 8 && has(3) && chance(0.25)) return 3;   // buddies like to help the family
+        return 0;
+      }
+    }
+    return fallbackChoice(P);
+  }
+
+  // CPU buddy names, looks and colors (they avoid the humans' animals and colors)
+  function makeBuddies(humans, count, level) {
+    const used = new Set(humans.map(p => p.avatar)), usedC = new Set(humans.map(p => p.color));
+    const colors = (window.Family && Family.COLORS) || ['#ff5d73', '#3fa7ff', '#2ecc71', '#ffb020', '#a66bff', '#ff7ad9', '#15c3c3', '#ff8a3d'];
+    const pool = shuffle(C.buddies.filter(b => !used.has(b.avatar)));
+    const out = [];
+    for (let k = 0; k < count && k < pool.length; k++) {
+      const b = pool[k];
+      const color = colors.find(c => !usedC.has(c)) || colors[k % colors.length];
+      usedC.add(color);
+      out.push({ id: 'cpu' + k, name: b.name, avatar: b.avatar, color, device: 'cpu', bot: true, level: level === 'normal' ? 'normal' : 'easy', hat: b.hat || '' });
+    }
+    return out;
+  }
+  function buddySay(p) {
+    const b = C.buddies.find(x => x.avatar === p.avatar && x.name === p.name);
+    return b && b.says && b.says.length ? pick(b.says) : 'Beep boop!';
   }
 
   // ================================================================== map helpers
@@ -127,10 +267,11 @@
     return arr[bag.pop()];
   }
   function randomItem() {
-    const tot = C.items.reduce((a, i) => a + i.weight, 0);
+    const list = C.items.filter(i => !(i.use === 'swap' && S && S.players.length < 2));   // nobody to swap with
+    const tot = list.reduce((a, i) => a + i.weight, 0);
     let r = Math.random() * tot;
-    for (const it of C.items) { r -= it.weight; if (r < 0) return it.id; }
-    return C.items[0].id;
+    for (const it of list) { r -= it.weight; if (r < 0) return it.id; }
+    return list[0].id;
   }
 
   // ================================================================== coins, items, wonder
@@ -188,7 +329,8 @@
   function makePlayer(p) {
     return {
       id: p.id, name: p.name, avatar: p.avatar, color: p.color, device: p.device,
-      hat: Net.isMine(p) && window.Passport ? Passport.hatFor(p.name) : '',
+      bot: !!p.bot, level: p.bot ? (p.level || 'easy') : undefined,
+      hat: p.bot ? (p.hat || '') : Net.isMine(p) && window.Passport ? Passport.hatFor(p.name) : '',
       node: M.start, coins: CFG.startCoins, stars: 0, items: [], trail: [], away: false, bonus: [],
       stats: { steps: 0, mgWins: 0, mgCoins: 0, duelWins: 0, kindness: 0, itemsUsed: 0, itemsBought: 0, lucky: 0,
         challenges: 0, quizRight: 0, bosses: [], minigames: [], areas: ['beach'], lagoon: false, wonders: 0 },
@@ -198,6 +340,9 @@
   function newGame(players, settings) {
     const opt = CFG.roundOptions.find(o => o.id === (settings && settings.length)) || CFG.roundOptions[1];
     const rounds = (settings && settings.rounds) || opt.rounds;
+    const humans = players.filter(p => !p.bot);
+    const nBots = Math.max(0, Math.min(4 - humans.length, (settings && settings.bots) | 0));
+    players = humans.concat(makeBuddies(humans, nBots, settings && settings.botLevel));
     S = {
       v: 2, gameId: Date.now().toString(36) + rnd(1e6).toString(36),
       mode: Net.role === 'local' ? 'local' : 'online', settings: settings || {},
@@ -220,7 +365,7 @@
   function continueGame(saved) {
     S = saved;
     S.prompt = null; S.dice = null; S.moving = null; S.screen = 'board'; S.mg = null; S.final = null; S.finishNow = false;
-    S.players.forEach(p => { p.device = Net.myId; p.away = false; });
+    S.players.forEach(p => { if (!p.bot) p.device = Net.myId; else p.device = 'cpu'; p.away = false; });
     log('▶ Welcome back! The adventure continues.');
     run();
   }
@@ -299,8 +444,8 @@
   async function playTurn(pi) {
     const p = S.players[pi];
     S.focus = pi; S.dice = null; S.turnFx = { diceN: 0, custom: 0, magnet: 0, dueled: false };
-    status('Your turn!');
-    banner(p.avatar, `${esc(p.name)}'s turn!`, p.color, p.hat ? p.hat : '', 1100);
+    status(p.bot ? `🤖 ${esc(buddySay(p))}` : 'Your turn!');
+    banner(p.avatar, `${esc(p.name)}'s turn!`, p.color, p.bot ? '🤖 Island Buddy' : p.hat ? p.hat : '', 1100);
     snd('pop'); sync();
     await sleep(1000);
     if (p.coins <= 0) await fairy(p, pi);
@@ -310,10 +455,10 @@
       const btns = [{ label: '🎲 Roll!', value: 'roll', primary: true, cls: 'green' }];
       if (!usedItem) p.items.forEach((id, k) => {
         const it = ITEM(id);
-        if (it.use !== 'clover') btns.push({ label: `${it.icon} ${esc(it.name)}`, value: 'item:' + k, key: String(k + 1), cls: 'purple', tip: it.desc });
+        if (it.use !== 'clover' && !(it.use === 'swap' && S.players.length < 2)) btns.push({ label: `${it.icon} ${esc(it.name)}`, value: 'item:' + k, key: String(k + 1), cls: 'purple', tip: it.desc });
       });
-      status(usedItem ? 'Now roll!' : btns.length > 1 ? 'Roll, or use an item first?' : 'Roll the dice!');
-      const v = await ask({ pi, style: 'dock', buttons: btns,
+      if (!p.bot || usedItem) status(usedItem ? 'Now roll!' : btns.length > 1 ? 'Roll, or use an item first?' : 'Roll the dice!');
+      const v = await ask({ pi, kind: 'turn', style: 'dock', buttons: btns,
         body: p.items.includes('clover') ? '🍀 Your clover protects you by itself.' : '' });
       if (v === 'roll') break;
       usedItem = true;
@@ -355,7 +500,7 @@
       case 'dice': S.turnFx.diceN = it.dice; break;
       case 'magnet': S.turnFx.magnet = it.perStep; break;
       case 'custom': {
-        S.turnFx.custom = await ask({ pi, style: 'dock', title: '🎯 Pick your number!',
+        S.turnFx.custom = await ask({ pi, kind: 'custom', style: 'dock', title: '🎯 Pick your number!',
           buttons: Array.from({ length: CFG.dieMax || 6 }, (_, k) => k + 1).map(n => ({ label: String(n), value: n, key: String(n % 10), cls: 'blue' })) });
         break;
       }
@@ -366,7 +511,8 @@
       }
       case 'swap': {
         const others = S.players.map((q, i) => i).filter(i => i !== pi);
-        const t = others.length === 1 ? others[0] : await ask({ pi, icon: '🐚', color: '#15c3c3', title: 'Swap with who?',
+        if (!others.length) { p.coins += it.price; toast(`🐚 Nobody to swap with, so you get ${it.price} coins back!`); sync(); break; }
+        const t = others.length === 1 ? others[0] : await ask({ pi, kind: 'swap', icon: '🐚', color: '#15c3c3', title: 'Swap with who?',
           body: '<p>Pick a player to swap places with!</p>',
           buttons: others.map((i, n) => ({ label: `${S.players[i].avatar} ${esc(S.players[i].name)}`, value: i, key: String(n + 1), cls: 'blue' })) });
         const q = S.players[t];
@@ -420,7 +566,7 @@
       let to = ex[0].to;
       if (ex.length > 1) {
         status('Which way?');
-        to = await ask({ pi, style: 'dock', title: '🛤️ Which way?',
+        to = await ask({ pi, kind: 'path', style: 'dock', title: '🛤️ Which way?',
           body: ex.map(e => `${e.label}: ${e.hint || ''}`).join(' · '),
           buttons: ex.map((e, k) => ({ label: e.label, value: e.to, key: String(k + 1), cls: k ? 'blue' : 'green', primary: k === 0 })),
           arrows: ex.map(e => ({ node: e.to, value: e.to, label: e.label })) });
@@ -473,7 +619,7 @@
       await sleep(1700);
       return;
     }
-    const v = await ask({ pi, icon: '⭐', color: '#ffb020', title: 'You found the Star!',
+    const v = await ask({ pi, kind: 'star', icon: '⭐', color: '#ffb020', title: 'You found the Star!',
       body: `<p class="q">Buy a ⭐ for <b>${coin(cost)}</b>?</p><p class="hint">You have ${coin(p.coins)}</p>`,
       buttons: [{ label: '⭐ Yes please!', value: 'buy', primary: true, cls: 'green', key: 'y' }, { label: 'Not now', value: 'no', cls: 'gray', key: 'n' }] });
     if (v !== 'buy') return;
@@ -572,7 +718,7 @@
       const price = it => Math.max(1, Math.round(it.price * mult));
       const full = p.items.length >= CFG.bagSize;
       snd('card');
-      const v = await ask({ pi, icon: '🛒', color: '#ffb020', title: n.name || 'Item Shop', wide: true,
+      const v = await ask({ pi, kind: 'shop', bot: { prices: Object.fromEntries(stock.map(it => [it.id, price(it)])) }, icon: '🛒', color: '#ffb020', title: n.name || 'Item Shop', wide: true,
         body: `<div class="shop">${stock.map((it, k) => `<div class="shop-it ${p.coins < price(it) ? 'poor' : ''}"><kbd>${k + 1}</kbd><span>${it.icon}</span><b>${esc(it.name)}</b><small>${esc(it.desc)}</small><em>${price(it)} 🪙${mult < 1 ? ' 🛍️' : ''}</em></div>`).join('')}</div>
                <p class="hint">You have ${coin(p.coins)}${full ? ' · 🎒 Your bag is full (3 items)!' : ''}</p>`,
         buttons: [...stock.map((it, k) => ({ label: `${it.icon} Buy`, value: it.id, key: String(k + 1), cls: 'purple', disabled: full || p.coins < price(it), tip: it.desc })),
@@ -593,7 +739,7 @@
       cover('effects', 'challenge-' + c.type);
       snd('card');
       if (c.type === 'quiz') {
-        const v = await ask({ pi, icon: c.icon, color: '#3fa7ff', title: 'Quiz Time!',
+        const v = await ask({ pi, kind: 'quiz', bot: { answer: c.answer }, icon: c.icon, color: '#3fa7ff', title: 'Quiz Time!',
           body: `<p>${pn(p)}, can you answer this?</p><p class="q">${esc(c.q)}</p><p class="hint">The family can give hints! 😉 · Reward: ${coin(c.reward)}</p>`,
           buttons: c.choices.map((ch, k) => ({ label: esc(ch), value: k, key: String(k + 1), cls: 'blue' })) });
         if (v === c.answer) {
@@ -614,8 +760,8 @@
         if (r.self) parts.push(`you get ${coin(r.self)}`);
         if (r.everyone) parts.push(`everyone gets ${coin(r.everyone)}`);
         if (c.wonder) parts.push(`+${c.wonder} to the family Wonder`);
-        const v = await ask({ pi, icon: c.icon, color: '#15c3c3', title: 'Family Challenge!',
-          body: `<p class="q">${esc(c.text)}</p><p class="hint">Reward: ${parts.join(', ')}</p>`, timer: c.timer || 0,
+        const v = await ask({ pi: p.bot ? -1 : pi, kind: 'challenge', icon: c.icon, color: '#15c3c3', title: 'Family Challenge!',
+          body: `<p class="q">${esc(c.text)}</p>${p.bot ? `<p>🤖 ${pn(p)} can't do this one with no arms and legs… can the family do it for them?</p>` : ''}<p class="hint">Reward: ${parts.join(', ')}</p>`, timer: c.timer || 0,
           buttons: [{ label: 'We did it! 🎉', value: 'yes', key: 'y', cls: 'green', primary: true }, { label: 'Not this time', value: 'no', key: 'n', cls: 'gray' }] });
         if (v === 'yes') {
           p.stats.challenges++;
@@ -635,7 +781,8 @@
     async duel(pi) {
       const others = S.players.map((q, i) => i).filter(i => i !== pi);
       const p = S.players[pi];
-      const t = others.length === 1 ? others[0] : await ask({ pi, icon: '⚔️', color: '#ff8a3d', title: 'Duel Space!',
+      if (!others.length) { log(`⚔️ ${pn(p)} takes on a solo challenge!`); await duel(pi, null); return; }
+      const t = others.length === 1 ? others[0] : await ask({ pi, kind: 'duelPick', icon: '⚔️', color: '#ff8a3d', title: 'Duel Space!',
         body: `<p>Pick a friend for a quick duel!</p><p class="hint">Winner gets ${coin(CFG.duelWin)}, the other gets ${coin(CFG.duelLose)}. Nobody loses coins!</p>`,
         buttons: others.map((i, n) => ({ label: `${S.players[i].avatar} ${esc(S.players[i].name)}`, value: i, key: String(n + 1), cls: 'blue', primary: n === 0 })) });
       log(`⚔️ ${pn(p)} challenged ${pn(S.players[t])} to a duel!`);
@@ -682,7 +829,7 @@
       const pool = reachableNodes().filter(id => id !== p.node && NODES[id].type !== 'rocket');
       const dests = shuffle(pool).slice(0, 3);
       snd('whoosh');
-      const to = await ask({ pi, style: 'dock', title: '🚀 Rocket Launch! Where to?',
+      const to = await ask({ pi, kind: 'rocket', style: 'dock', title: '🚀 Rocket Launch! Where to?',
         body: 'Click a glowing place on the map, or press 1, 2 or 3.',
         buttons: dests.map((id, k) => ({ label: `${M.areas[NODES[id].area].icon} ${k + 1}`, value: id, key: String(k + 1), cls: 'blue', primary: k === 0 })),
         arrows: dests.map((id, k) => ({ node: id, value: id, label: M.areas[NODES[id].area].name })) });
@@ -700,7 +847,7 @@
       const w = C.wonders[S.wonder.idx % C.wonders.length];
       const amounts = [3, 6, 10];
       snd('card');
-      const v = await ask({ pi, icon: '🛠️', color: '#ffd166', title: 'Wonder Workshop',
+      const v = await ask({ pi, kind: 'wonder', icon: '🛠️', color: '#ffd166', title: 'Wonder Workshop',
         body: `<p>The family is building the <b>${w.icon} ${esc(w.name)}</b>! (${S.wonder.progress}/${S.wonderGoal})</p>
                <div class="wbar big"><i style="width:${Math.min(100, S.wonder.progress / S.wonderGoal * 100)}%"></i></div>
                <p>Donate coins and the island <b>doubles</b> them! When it's built, <b>everyone</b> gets ${coin(CFG.wonderReward)} and a present.</p>`,
@@ -757,7 +904,13 @@
         break;
       case 'giftLowest': {
         const others = S.players.filter(q => q !== p);
-        if (!others.length) break;
+        if (!others.length) {     // alone on the island: the island gives to the family Wonder instead
+          p.stats.kindness += e.amount;
+          banner('💖', 'Kind heart!', '#ff5d73', `The island puts ${e.amount * 2} into the family Wonder`, 1500);
+          snd('coin'); sync(); await sleep(1300);
+          await addWonder(e.amount * 2);
+          break;
+        }
         const low = others.reduce((a, b) => (b.coins < a.coins ? b : a));
         const give = Math.min(p.coins, e.amount);
         p.coins -= give;
@@ -784,7 +937,7 @@
       }
       case 'duel': {
         const others = S.players.map((q, i) => i).filter(i => i !== pi);
-        if (others.length) await duel(pi, pick(others));
+        await duel(pi, others.length ? pick(others) : null);   // alone? then it's a solo challenge
         break;
       }
       case 'well':
@@ -802,7 +955,7 @@
     if (NODES[p.node].type === 'duel') return;
     const others = S.players.map((q, i) => i).filter(i => i !== pi && S.players[i].node === p.node);
     if (!others.length || S.duelRound === S.round) return;   // at most one of these per round keeps things moving
-    const v = await ask({ pi, icon: '⚔️', color: '#ff8a3d', title: 'Friendly duel?',
+    const v = await ask({ pi, kind: 'shareDuel', icon: '⚔️', color: '#ff8a3d', title: 'Friendly duel?',
       body: `<p>You landed next to ${others.map(i => pn(S.players[i])).join(' & ')}!</p><p>Want a quick duel? Winner gets ${coin(CFG.duelWin)}, the other gets ${coin(CFG.duelLose)}.</p>`,
       buttons: [...others.map((i, n) => ({ label: `⚔️ vs ${S.players[i].avatar}`, value: i, key: String(n + 1), cls: 'green', primary: n === 0 })),
         { label: 'No thanks', value: -1, key: 'n', cls: 'gray' }] });
@@ -814,6 +967,14 @@
     S.duelRound = S.round;
     const pool = MiniGames.duelPool();
     const def = (IOW.forceDuel && MiniGames.byId[IOW.forceDuel]) || draw('duels', pool);
+    if (b == null) {     // nobody to duel: beat the island's target score instead
+      banner('🎯', 'Solo Challenge!', '#ff8a3d', `${esc(S.players[a].name)} vs the island record`, 1400);
+      snd('whoosh'); sync();
+      await sleep(1400);
+      const r = await runMinigame({ id: def.id, mode: 'solo', slots: [a] });
+      await mgResults(def, [a], r, 'soloDuel');
+      return;
+    }
     banner('⚔️', 'Friendly Duel!', '#ff8a3d', `${esc(S.players[a].name)} vs ${esc(S.players[b].name)}`, 1400);
     snd('whoosh'); sync();
     await sleep(1400);
@@ -836,7 +997,7 @@
     snd('whoosh'); sync();
     await sleep(1500);
     const slots = S.players.map((p, i) => i);
-    const mode = def.kind === 'coop' ? 'coop' : 'ffa';
+    const mode = def.kind === 'coop' ? 'coop' : slots.length === 1 ? 'solo' : 'ffa';   // alone: beat the target!
     const r = await runMinigame({ id: def.id, mode, slots });
     await mgResults(def, slots, r, mode);
   }
@@ -880,8 +1041,12 @@
     slots.forEach(pi => { const st = S.players[pi].stats; if (!st.minigames.includes(id)) st.minigames.push(id); });
     S.screen = 'mg'; S.dice = null; S.moving = null;
     S.mg = { seq: ++S.mgSeq, id, mode, slots, boss: boss ? { id: boss.id, name: boss.name, icon: boss.icon } : null,
-      phase: 'intro', ready: slots.map(pi => !!S.players[pi].away), introSecs: 15, st: null };
-    mgLive = { def, down: slots.map(() => false), botDown: slots.map(() => false), readyDone: null };
+      phase: 'intro', ready: slots.map(pi => !!(S.players[pi].away || S.players[pi].bot)), introSecs: 15, st: null };
+    if (mode === 'solo' && def.soloGoal) S.mg.goal = def.soloGoal;
+    mgLive = { def, down: slots.map(() => false), readyDone: null,
+      // CPU control for buddies (and for anyone whose computer disconnected). In team games buddies always try their best.
+      bots: slots.map(pi => ({ target: false, cur: false, q: [], last: 0, busy: 0,
+        skill: BOT_SKILL[mode === 'coop' || S.players[pi].away ? 'normal' : (S.players[pi].level || 'normal')] })) };
     status(''); sync();
     await new Promise(res => {
       mgLive.readyDone = res;
@@ -903,8 +1068,38 @@
     let r;
     try { r = def.result(st); } catch (e) { console.error('[minigame result]', id, e); r = null; }
     if (!r) r = def.kind === 'coop' ? { win: false, text: '' } : { scores: slots.map(() => 0) };
+    if (mode === 'solo') r.st = st;      // solo targets look at the whole game state
     mgLive = null;
     return r;
+  }
+
+  /*
+   * Mini-game CPU skill. def.bot(st, slot) says when a perfect player would hold the button; buddies react a bit
+   * late (lag, in seconds) and sometimes get distracted for a moment (miss = chance per press), like real people.
+   * Tweak these to make buddies easier or harder.
+   */
+  const BOT_SKILL = {
+    easy:   { lag: [0.09, 0.26], miss: 0.22, rest: [0.3, 0.6], release: 0.5 },
+    normal: { lag: [0.03, 0.12], miss: 0.08, rest: [0.2, 0.4], release: 0.5 },
+  };
+  const between = ([a, b]) => a + Math.random() * (b - a);
+  function botStep(def, st, s, c) {
+    let want;
+    try { want = def.bot ? !!def.bot(st, s) : Math.random() < 0.3; } catch (e) { want = false; }
+    if (st.t < c.busy && !c.cur) want = false;                    // distracted: no new presses
+    if (want !== c.target) {
+      if (want && Math.random() < c.skill.miss) c.busy = st.t + between(c.skill.rest);
+      else {
+        c.target = want;
+        // presses/releases happen in order, each a little late (so fast mashing still works)
+        c.last = Math.max(c.last + 0.02, st.t + between(c.skill.lag) * (want ? 1 : c.skill.release));
+        c.q.push([c.last, want]);
+      }
+    }
+    while (c.q.length && st.t >= c.q[0][0]) {
+      const v = c.q.shift()[1];
+      if (v !== c.cur) { c.cur = v; safeInput(def, st, s, v); }
+    }
   }
 
   function safeInput(def, st, s, down) { try { def.input(st, s, down); } catch (e) { console.error('[minigame input]', def.id, e); } }
@@ -921,10 +1116,8 @@
           rem -= h;
           st.t += h;
           S.mg.slots.forEach((pi, s) => {
-            if (!S.players[pi].away) return;
-            let want;
-            try { want = def.bot ? !!def.bot(st, s) : Math.random() < 0.3; } catch (e) { want = false; }
-            if (want !== mgLive.botDown[s]) { mgLive.botDown[s] = want; safeInput(def, st, s, want); }
+            const p = S.players[pi];
+            if (p.away || p.bot) botStep(def, st, s, mgLive.bots[s]);
           });
           try { def.tick(st, h); } catch (e) { console.error('[minigame tick]', def.id, e); st.over = true; }
           if (st.t > def.maxTime) st.over = true;
@@ -959,7 +1152,7 @@
 
   // results + prizes for ffa / duel / co-op mini-games (bosses have their own, see bossFight)
   async function mgResults(def, slots, r, mode) {
-    const mult = mode === 'duel' ? 1 : (mods().mgMult || 1);
+    const mult = mode === 'duel' || mode === 'soloDuel' ? 1 : (mods().mgMult || 1);
     let body, title, icon = def.icon, color = '#a66bff';
     if (mode === 'coop') {
       const c = (r.win ? CFG.coopWin : CFG.coopLose) * mult;
@@ -969,6 +1162,23 @@
       color = r.win ? '#2ecc71' : '#ffb020';
       body = `<p class="q">${esc(r.text || '')}</p><p>Everyone gets <b>${coin(c)}</b>${r.win ? ' and +5 for the family Wonder!' : ''}</p>`;
       if (r.win) { snd('win'); fx({ k: 'confetti', ms: 2500 }); } else snd('pay');
+    } else if (mode === 'solo' || mode === 'soloDuel') {
+      // one player and nobody else: did they beat the island's target?
+      const pi = slots[0], p = S.players[pi];
+      const sc = r.scores || [0];
+      let win = false;
+      try { win = def.soloWin ? !!def.soloWin(r.st || {}, sc[0]) : sc[0] > 0; } catch (e) { win = sc[0] > 0; }
+      const c = mode === 'soloDuel' ? (win ? CFG.duelWin : CFG.duelLose + 1) : (win ? CFG.mgPrizes[0] : CFG.mgPrizes[1]) * mult;
+      p.coins += c; p.stats.mgCoins += c;
+      if (win) { if (mode === 'soloDuel') p.stats.duelWins++; else p.stats.mgWins++; }
+      title = win ? 'Target smashed! 🎯' : 'Great try!';
+      icon = win ? '🏅' : def.icon;
+      color = win ? '#2ecc71' : '#ffb020';
+      body = `<p class="q">${pn(p)}: <b>${esc((r.labels && r.labels[0]) || '')}</b></p>
+        <p>🎯 Goal: ${esc(def.soloGoal || 'do your best')} ${win ? '✅' : '— so close!'}</p>
+        <p>You get <b>+${coin(c)}</b>${win ? '' : ' for trying. Next time!'}</p>${mult > 1 ? '<p class="hint">🌈 Prizes doubled today!</p>' : ''}`;
+      if (win) { snd('win'); fx({ k: 'confetti', ms: 2200 }); } else snd('coin');
+      log(`🎯 ${def.icon} ${esc(def.name)}: ${pn(p)} ${win ? 'beat the target!' : 'had a great try'}`);
     } else {
       const sc = r.scores || slots.map(() => 0);
       const ranks = sc.map(x => sc.filter(y => y > x).length);
@@ -1018,19 +1228,29 @@
     const score = p => p.stars * 10000 + p.coins;
     const rows = S.players.map((p, i) => ({ pi: i, stars: p.stars, coins: p.coins, place: S.players.filter(q => score(q) > score(p)).length, awards: [], bonus: p.bonus }));
     rows.sort((a, b) => a.place - b.place);
-    rows.filter(r => r.place === 0).forEach(r => r.awards.push({ icon: '🏆', title: 'Treasure Champion', desc: 'Most stars on the island!' }));
+    const alone = S.players.length === 1;
+    rows.filter(r => r.place === 0).forEach(r => r.awards.push(alone
+      ? { icon: '🏝️', title: 'Solo Explorer', desc: r.stars ? `Found ${r.stars} star${r.stars === 1 ? '' : 's'} all by yourself!` : 'Explored the whole island all by yourself!' }
+      : { icon: '🏆', title: 'Treasure Champion', desc: 'Most stars on the island!' }));
     // hand out awards so that as many different players as possible get one
-    shuffle(C.awards.slice()).forEach(a => {
-      let best = null, bv = 0;
-      rows.filter(r => !r.awards.length).forEach(r => { const v = val(S.players[r.pi], a.stat); if (v > bv) { bv = v; best = r; } });
-      if (best) best.awards.push(a);
+    // (people first: CPU buddies only get the awards nobody else could)
+    const left = shuffle(C.awards.slice());
+    [false, true].forEach(bots => {
+      left.slice().forEach(a => {
+        let best = null, bv = 0;
+        rows.filter(r => !r.awards.length && !!S.players[r.pi].bot === bots).forEach(r => { const v = val(S.players[r.pi], a.stat); if (v > bv) { bv = v; best = r; } });
+        if (best) { best.awards.push(a); left.splice(left.indexOf(a), 1); }
+      });
     });
-    rows.forEach(r => { if (!r.awards.length) r.awards.push({ icon: '🌟', title: 'Super Sport', desc: 'Played with a big smile!' }); });
+    rows.forEach(r => {
+      if (r.awards.length) return;
+      r.awards.push(S.players[r.pi].bot ? { icon: '🤖', title: 'Best Buddy', desc: 'Beep boop! Thanks for playing with me!' } : { icon: '🌟', title: 'Super Sport', desc: 'Played with a big smile!' });
+    });
     rows.forEach(r => {
       const p = S.players[r.pi], s = p.stats;
       r.g = { stars: p.stars, coins: p.coins, mgWins: s.mgWins, mgCoins: s.mgCoins, duelWins: s.duelWins, steps: s.steps, kindness: s.kindness,
         itemsUsed: s.itemsUsed, itemsBought: s.itemsBought, lucky: s.lucky, challenges: s.challenges, quizRight: s.quizRight,
-        areas: s.areas.length, lagoon: s.lagoon, champion: r.place === 0, bosses: s.bosses.slice(), wonders: s.wonders, minigames: s.minigames.slice() };
+        areas: s.areas.length, lagoon: s.lagoon, champion: r.place === 0 && !alone, bosses: s.bosses.slice(), wonders: s.wonders, minigames: s.minigames.slice() };
     });
     const built = S.wonder.built;
     const bosses = [...new Set(S.players.flatMap(p => p.stats.bosses))].map(id => C.bosses.find(b => b.id === id).icon);
@@ -1075,10 +1295,10 @@
     get state() { return S; },
     again() {
       if (!S) return;
-      const players = S.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color, device: p.away ? Net.myId : p.device }));
+      const players = S.players.filter(p => !p.bot).map(p => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color, device: p.away ? Net.myId : p.device }));
       const hats = {}; S.players.forEach(p => { hats[p.id] = p.hat; });
       newGame(players, S.settings);
-      S.players.forEach(p => { if (hats[p.id]) p.hat = hats[p.id]; });
+      S.players.forEach(p => { if (hats[p.id] && !p.bot) p.hat = hats[p.id]; });
     },
   };
 })();
