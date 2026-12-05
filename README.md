@@ -9,18 +9,20 @@ Browser games for the whole family to play together on one computer: up to 4 pla
 | Game | Type | Players |
 |------|------|---------|
 | 🏝️ **Island of Wonders** | Party board game (Mario-Party style). Pick your path across a branching island map, buy ⭐ Stars, use magic items, play a real-time mini-game after every round, team up against bosses, and collect stamps and hats in your Island Passport. Play alone with friendly 🤖 CPU island buddies (Easy/Normal), or solo against 🎯 target scores. One computer or online. Nobody is ever knocked out, and everyone gets an award. | 1–4 |
-| 🏎️ **Rainbow Rally** | Racing game. 1–4 racers on one keyboard, or online across several computers. Drift, boost, grab mystery boxes and dodge silly bananas on 4 tracks. Players who fall behind get catch-up help, and everyone gets an award. | 1–4 |
+| 🏎️ **Rainbow Rally** | 3D kart racing. 1–4 racers on one computer (split screen, keyboard or gamepads), or online across several computers. Pick a ride in your colour, drift, boost, grab mystery boxes and dodge silly bananas on 4 themed tracks. Players who fall behind get catch-up help, and everyone gets an award on the podium. | 1–4 |
 | ✈️ **Sky Squad** | Co-op aircraft shooter. 1–4 pilots on one keyboard, online, or both. Fly through 5 themed stages, pop silly robots into stars and coins, rescue teammates, upgrade planes in the hangar and beat 5 big bosses together. Easy mode is made for young kids. | 1–4 |
 
 ## Play locally
 
-Just open `index.html` in a browser. Or run a tiny web server:
+Run a tiny web server in this folder (browsers won't load Rainbow Rally's 3D models from a plain `file://` page):
 
 ```
 python -m http.server 8000
 ```
 
 Then open http://localhost:8000
+
+The 3D library, animation library, fonts and models live in `shared/vendor/`, `shared/fonts/` and each game's `assets/` folder (no CDN needed). Online play still needs the internet.
 
 ## Project layout
 
@@ -31,6 +33,10 @@ shared/
   base.css          shared look: buttons, fonts, roster editor
   family.js         Family.activePlayers() gives the players' names, avatars and colors
   fx.js             FX.play('coin'), FX.confetti(), FX.toast(): sounds and effects (no audio files needed)
+  net.js            online play: Net (host-authoritative messages) + Lobby (join/host screen)
+  ui-kit.css/.js    ✨ design kit: add class="uk" to <body>; buttons, panels, podium, countdown, animations
+  fonts/            Unbounded + Rubik (self-hosted)
+  vendor/           Three.js (3D) and GSAP (animation), kept here so nothing loads from a CDN
 games/
   island-of-wonders/
     board-data.js   ✏️ all the content: places, prices, cards, challenges, quiz questions
@@ -72,9 +78,9 @@ main.js           setup screen, lobby, test switches
 
 Everything fun to tweak is in [`games/rainbow-rally/track-data.js`](games/rainbow-rally/track-data.js):
 
-- **Tracks**: add your own. Draw the road as a list of points on a 1000 × 700 grid, pick colours and decoration emojis, and place boost pads, coins, mystery boxes and slip patches. The step-by-step guide is at the top of the file.
-- **Driving and kindness**: top speed, grip, drift boosts, catch-up help for players who fall behind (`tuning`)
-- **Rides**: names and shapes of the vehicles (`vehicles`)
+- **Tracks**: add your own. Draw the road as a list of points on a 1000 × 700 grid, pick colours and 3D decorations (palm trees, cupcakes, snowmen, rockets…), and place boost pads, coins, mystery boxes and slip patches. The step-by-step guide is at the top of the file.
+- **Driving and kindness**: top speed, grip, drift boosts, catch-up help for players who fall behind, and the chase camera (`tuning`)
+- **Rides**: names and 3D models of the vehicles (`vehicles`). Each ride is painted in its player's colour.
 - **Keys**: each player's keyboard layout (`controls`)
 - **Mystery box items, finish messages and awards** (`items`, `finishMessages`, `awards`)
 

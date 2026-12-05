@@ -1,0 +1,15 @@
+Rainbow Rally 3D models
+=======================
+
+All models are by Kenney (www.kenney.nl), CC0 1.0 Universal (public domain), see License.txt.
+Downloaded from Kenney's uploads on OpenGameArt.org:
+
+  karts.glb    Toy Car Kit (vehicles)
+  props.glb    Toy Car Kit (item box, banana, coin, finish gate, gate, smoke), Car Kit (cone), Racing Kit (tents)
+  scenery.glb  Nature Kit 2.1 (palms, rocks, plants, trees), Food Kit (sweets), Holiday Kit (snowy things,
+               candy canes, gingerbread), Space Kit 1.0 (rocks, craters, dishes, space ships, robot, portal)
+
+The original models were "baked" for the web: every model was merged into one mesh, its colour texture was turned
+into per-vertex colours, it was turned to face +X (cars) and scaled to game size. Car paint is marked with a
+"_paint" vertex attribute so each player's car can be painted in their own colour.
+Model names inside the files are the names used in track-data.js (decor) and in the vehicles list.

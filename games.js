@@ -27,9 +27,9 @@ window.GAMES = [
     title: 'Rainbow Rally',
     emoji: '🏎️',
     path: 'games/rainbow-rally/',
-    description: 'Race each other around beaches, candy canyons, snowy peaks and outer space! Drift, boost, dodge silly bananas, and everyone gets an award.',
+    description: 'Race 3D karts around beaches, candy canyons, snowy peaks and outer space! Split screen for up to 4, drift, boost, dodge silly bananas, and everyone gets an award.',
     players: '1–4',
-    tags: ['Racing', 'Same keyboard', 'Online', '5 min'],
+    tags: ['3D racing', 'Split screen', 'Online', '5 min'],
     color: '#3fa7ff',
   },
   {

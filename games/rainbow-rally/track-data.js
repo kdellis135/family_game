@@ -3,7 +3,7 @@
  *  RAINBOW RALLY — all the fun stuff to tweak lives in this file! ✏️
  * ====================================================================
  *
- *  tuning     how the cars drive (speed, grip, boosts, catch-up help…)
+ *  tuning     how the cars drive (speed, grip, boosts, catch-up help…) and the camera
  *  vehicles   the rides players can pick (looks only, every ride is equally fast)
  *  controls   keyboard layouts for player 1–4
  *  items      what comes out of the 🎁 mystery boxes
@@ -25,9 +25,24 @@
  *         they overlap.
  *       - Draw it on squared paper first. (0,0) is the top-left corner.
  *  4. Pick colours in `colors` (calm, soft colours keep the cars and items
- *     easy to see), decorations in `decor` (any emoji!) and a silly `slip` patch.
- *     `sky` is the top of the sky, `haze` the sky near the ground and
- *     `hills` the far-away hills on the horizon.
+ *     easy to see), 3D decorations in `decor` and a silly `slip` patch.
+ *     `sky` is the top of the sky, `haze` the sky near the ground (and the
+ *     fog colour) and `hills` the far-away hills on the horizon.
+ *     `decorTint` (optional) gently shades every decoration towards one colour.
+ *     `decor` is a list of model names, picked at random (list a name twice to
+ *     get more of it). `detail` is the same for small things near the road.
+ *     Models you can use (they live in assets/models/scenery.glb and props.glb):
+ *       beach:  palm palm-bend palm-tall palm-short palm-lush palm-lush-short
+ *               rock rock-flat rock-tall bush flower grass pine tree tree-oak
+ *               tent tent-long cone
+ *       candy:  lollipop cupcake donut donut-choc birthday-cake ice-cream popsicle
+ *               cookie sundae cake strawberry cherries candy-cane candy-cane-green
+ *               gingerbread
+ *       snow:   snow-tree snow-tree-tall snow-tree-round snowman snowman-hat
+ *               snow-rocks snow-pile present present-round reindeer sled lantern
+ *               xmas-tree nutcracker
+ *       space:  moon-rocks moon-spire crystal-rocks crystal-spire crater dish
+ *               dish-small rocket-ship space-shuttle ufo-ship robot meteor portal
  *  5. Place `pickups` along the road. `at` is how far round the lap
  *     (0 = start line, 0.5 = halfway, 0.99 = just before the finish) and
  *     `lane` is left/right (-1 = left edge, 0 = middle, 1 = right edge).
@@ -93,29 +108,35 @@ window.RACE_DATA = {
     botSkill: [0.86, 0.9, 0.82],   // robot buddy top speed (share of maxSpeed)
     maxWaitAfterFirst: 75,  // after the first person finishes, end the race after this many seconds
 
-    // DRIVER'S VIEW: every player's camera rides just behind and above their own car.
+    // DRIVER'S VIEW: every player's 3D camera rides just behind and above their own car.
     view: {
-      behind: 110,          // how far behind the car the camera floats
-      horizon: 0.34,        // where the sky meets the ground (share of the screen height, from the top)
-      kartAt: 0.8,          // where your own car sits on the screen (share of the screen height)
-      zoom: 0.9,            // bigger = more zoomed in
+      behind: 118,          // how far behind the car the camera floats
+      height: 50,           // how high the camera floats
+      lookAhead: 90,        // the camera looks at a spot this far in front of the car...
+      lookHeight: 14,       // ...at this height
+      fov: 58,              // field of view in degrees (bigger = wider view)
+      boostFov: 9,          // the view widens a little while boosting, for a feeling of speed
       follow: 6,            // how quickly the camera swings round after the car (lower = lazier)
-      boostZoom: 0.88,      // zoom out a little while boosting, for a feeling of speed
-      fogNear: 1100,        // far away things fade softly into the sky colour...
-      fogFar: 4600,         // ...and are gone this far away
-      decorScale: 2.2,      // size of the trees, castles and snowmen next to the road
+      fogNear: 1300,        // far away things fade softly into the haze colour...
+      fogFar: 5200,         // ...and are gone this far away
     },
   },
 
   // ---------------------------------------------------------------
   //  VEHICLES: looks only, everyone drives exactly the same.
-  //  shape: 'racer' | 'kart' | 'monster' | 'bubble'
+  //  model: a 3D car from assets/models/karts.glb:
+  //    racer kart monster bubble vintage coupe buggy truck
+  //  Each car is painted in its player's colour.
   // ---------------------------------------------------------------
   vehicles: [
-    { id: 'racer',   name: 'Rocket Racer', emoji: '🏎️', shape: 'racer' },
-    { id: 'kart',    name: 'Go-Kart',      emoji: '🛞', shape: 'kart' },
-    { id: 'monster', name: 'Monster Truck',emoji: '🚙', shape: 'monster' },
-    { id: 'bubble',  name: 'Bubble Car',   emoji: '🫧', shape: 'bubble' },
+    { id: 'racer',   name: 'Rocket Racer',  model: 'racer' },
+    { id: 'kart',    name: 'Go-Kart',       model: 'kart' },
+    { id: 'monster', name: 'Monster Truck', model: 'monster' },
+    { id: 'bubble',  name: 'Bubble Car',    model: 'bubble' },
+    { id: 'vintage', name: 'Retro Racer',   model: 'vintage' },
+    { id: 'coupe',   name: 'Speedy Coupe',  model: 'coupe' },
+    { id: 'buggy',   name: 'Pickup Buggy',  model: 'buggy' },
+    { id: 'truck',   name: 'Big Truck',     model: 'truck' },
   ],
 
   // ---------------------------------------------------------------
@@ -200,8 +221,9 @@ window.RACE_DATA = {
         { color: '#ece1c6', count: 25, min: 40, max: 120 },
       ],
       sprinkles: { colors: ['#d9c69e', '#f2ead6'], count: 300, size: 3 },
-      decor: ['🌴', '🌴', '🌴', '⛱️', '🐚', '🦀', '🏰', '🌺', '🏐'],
-      decorCount: 110, decorSize: 46,
+      decor: ['palm', 'palm', 'palm-tall', 'palm-bend', 'palm-lush', 'palm-lush-short', 'palm-short', 'rock', 'rock-flat', 'rock-tall', 'bush', 'tent'],
+      detail: ['grass', 'grass', 'flower', 'rock-flat'],
+      decorCount: 120,
       slip: { emoji: '🌊', color: 'rgba(76,201,240,.75)', name: 'Splash!' },
       pickups: [
         { type: 'boost', at: 0.06, lane: 0 },
@@ -239,8 +261,9 @@ window.RACE_DATA = {
         { color: '#dfd6ea', count: 10, min: 60, max: 150 },
       ],
       sprinkles: { colors: ['#d8a9b4', '#aac0d6', '#acd0bb', '#e2d0a8'], count: 300, size: 4, stick: true },
-      decor: ['🍭', '🍬', '🧁', '🍩', '🍰', '🍪', '🎂', '🍫', '🍦'],
-      decorCount: 110, decorSize: 44,
+      decor: ['lollipop', 'lollipop', 'cupcake', 'donut', 'donut-choc', 'birthday-cake', 'ice-cream', 'popsicle', 'sundae', 'cake', 'candy-cane', 'candy-cane-green', 'gingerbread', 'strawberry', 'cherries'],
+      detail: ['cookie', 'strawberry', 'cherries'],
+      decorCount: 120,
       slip: { emoji: '🍮', color: 'rgba(255,190,80,.8)', name: 'Wobbly jelly!' },
       pickups: [
         { type: 'boost', at: 0.05, lane: 0 },
@@ -277,8 +300,9 @@ window.RACE_DATA = {
         { color: '#c4d8ea', count: 6, min: 80, max: 160 },   // frozen ponds
       ],
       sprinkles: { colors: ['#f4f7fa', '#d4e0ec'], count: 300, size: 3 },
-      decor: ['🌲', '🌲', '🌲', '⛄', '🏔️', '🦌', '🐧', '🎿', '🏠'],
-      decorCount: 120, decorSize: 46,
+      decor: ['snow-tree', 'snow-tree', 'snow-tree-tall', 'snow-tree-round', 'snow-tree-tall', 'snowman', 'snowman-hat', 'snow-rocks', 'reindeer', 'xmas-tree', 'lantern', 'nutcracker'],
+      detail: ['snow-pile', 'snow-pile', 'present', 'present-round', 'sled'],
+      decorCount: 130,
       slip: { emoji: '🧊', color: 'rgba(170,225,255,.85)', name: 'Icy slide!' },
       pickups: [
         { type: 'boost', at: 0.04, lane: 0 },
@@ -309,14 +333,16 @@ window.RACE_DATA = {
         ground: '#17133a', shoulder: '#231d52', wall: '#6a59b8',
         road: '#3b3576', curbA: '#4fc3d9', curbB: '#c9b8f0', centerLine: '#e8d77a',
         edge: '#c9c4ff', sky: '#0c0a24', haze: '#2a2560', hills: '#221c4e', stars: true, glow: true,
+        decorTint: '#8f86e8',
       },
       blobs: [
         { color: '#211a55', count: 10, min: 150, max: 320 },   // nebulas
         { color: '#2b1c4f', count: 6, min: 120, max: 260 },
       ],
       sprinkles: { colors: ['#c8c8e8', '#d8d0a0', '#a8c8e0'], count: 400, size: 2.5 },
-      decor: ['🪐', '🌙', '⭐', '🛸', '👽', '☄️', '🌟', '🛰️', '🌍'],
-      decorCount: 70, decorSize: 48,
+      decor: ['moon-rocks', 'moon-spire', 'crystal-rocks', 'crystal-spire', 'crater', 'dish', 'dish-small', 'rocket-ship', 'space-shuttle', 'ufo-ship', 'robot', 'meteor', 'portal'],
+      detail: ['crater', 'moon-rocks', 'crystal-rocks'],
+      decorCount: 90,
       slip: { emoji: '🌀', color: 'rgba(166,107,255,.7)', name: 'Space swirl!' },
       pickups: [
         { type: 'boost', at: 0.05, lane: 0 },

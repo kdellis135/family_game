@@ -5,118 +5,155 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Rainbow Rally · Family Game Night</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏎️</text></svg>">
+  <link rel="preload" href="../../shared/fonts/unbounded-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../../shared/fonts/rubik-latin-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../../shared/base.css">
+  <link rel="stylesheet" href="../../shared/ui-kit.css">
   <link rel="stylesheet" href="style.css">
+  <!-- 3D library (vendored copy, see shared/vendor). Needs a web server: python -m http.server -->
+  <script type="importmap">
+    { "imports": { "three": "../../shared/vendor/three/three.module.min.js", "three/addons/": "../../shared/vendor/three/addons/" } }
+  </script>
 </head>
-<body>
-  <div class="bg-stripes"></div>
+<body class="uk rally">
+  <div class="rr-bg" aria-hidden="true"><i></i><i></i><i></i></div>
 
   <!-- ============ SETUP ============ -->
   <section id="setup" class="screen">
-    <div class="setup-card">
-      <a href="../../" class="back-link">← All games</a>
-      <div class="setup-title">
-        <div class="hero-car">🏎️<span class="puff">💨</span></div>
-        <h1>Rainbow Rally</h1>
-        <p>Zoom around beaches, candy canyons, snowy peaks and outer space!</p>
+    <header class="rr-head">
+      <a href="../../" class="uk-btn ghost sm back">← All games</a>
+      <div class="rr-logo">
+        <span class="kicker">Family Game Night</span>
+        <h1 class="uk-title">Rainbow <span class="rainbow">Rally</span></h1>
+        <div class="uk-rainbow-rule"></div>
       </div>
+      <p class="tagline">Race each other around beaches, candy canyons, snowy peaks and outer space!</p>
+    </header>
 
-      <h3>👨‍👩‍👧‍👦 Who's racing?</h3>
-      <div id="lobby"></div>
+    <div id="noGL" class="uk-panel nogl" hidden>
+      <b>Your browser can't show 3D graphics right now.</b>
+      <span>Try a different browser (Chrome, Edge or Firefox), and open the game through a web server (see the README).</span>
+    </div>
 
-      <h3>🚗 Pick your ride <small>(players on this computer)</small></h3>
-      <div id="garage" class="garage"></div>
+    <main class="rr-steps">
+      <section class="uk-panel rr-step">
+        <h2 class="uk-step"><i>1</i> Who's racing?</h2>
+        <div id="lobby"></div>
+      </section>
 
-      <div id="raceSettings">
-        <h3>🗺️ Pick a track</h3>
+      <section class="uk-panel rr-step">
+        <h2 class="uk-step"><i>2</i> Pick your ride <small>for the players on this computer</small></h2>
+        <div id="garage" class="garage"></div>
+      </section>
+
+      <section id="raceSettings" class="uk-panel rr-step">
+        <h2 class="uk-step"><i>3</i> Pick a track</h2>
         <div id="trackPicker" class="track-grid"></div>
         <div class="opt-row">
-          <div><h3>🔁 How many laps?</h3><div id="lapPicker" class="choices"></div></div>
-          <div><h3>🤖 Robot buddies</h3><div id="botPicker" class="choices"></div></div>
+          <div class="opt"><span class="opt-lbl">Laps</span><div id="lapPicker"></div></div>
+          <div class="opt"><span class="opt-lbl">Robot buddies</span><div id="botPicker"></div></div>
+          <div class="opt"><span class="opt-lbl">Graphics</span><div id="qualityPicker"></div></div>
         </div>
-      </div>
+      </section>
 
-      <details class="how">
-        <summary>📜 How to play</summary>
+      <details class="uk-panel how">
+        <summary>How to play</summary>
         <ul>
-          <li>🎥 The camera rides right behind your car, so <b>left is always left</b>. Two or more players on one computer get their own part of the screen.</li>
-          <li>🏎️ <b>Steer</b> with your two keys. With <b>auto-gas</b> on, your car drives by itself, so you only steer! The down key brakes and backs up.</li>
-          <li>👆 Tap a key for a small turn, hold it longer to turn more. Let go and your car straightens out along the road.</li>
-          <li>🍬 Candy rails keep you on the track. Bump them and you just slide along!</li>
-          <li>🌀 Turn hard at full speed to <b>drift</b>. Hold the drift until the sparks turn orange, then let go for a <b>mini-turbo</b>!</li>
-          <li>⏩ Drive over <b>boost pads</b> to zoom, and grab 🪙 <b>coins</b>.</li>
-          <li>🎁 <b>Mystery boxes</b> give you a 🚀 turbo, a 🫧 bubble shield, a ⭐ super star, or drop a 🍌 banana behind you.</li>
-          <li>😵 Bananas and silly patches only make you spin for a second. Whee!</li>
-          <li>💛 Behind? You get a little extra speed, and if you fall far behind you get a free <b>"Catch up!"</b> jump.</li>
-          <li>⏸️ Press <kbd>Esc</kbd> to pause. Everybody gets an award at the end!</li>
+          <li>The camera rides right behind your car, so <b>left is always left</b>. Two or more players on one computer get their own part of the screen.</li>
+          <li><b>Steer</b> with your two keys. With <b>auto-gas</b> on, your car drives by itself, so you only steer! The down key brakes and backs up.</li>
+          <li>Tap a key for a small turn, hold it longer to turn more. Let go and your car straightens out along the road.</li>
+          <li>Candy rails keep you on the track. Bump them and you just slide along!</li>
+          <li>Turn hard at full speed to <b>drift</b>. Hold the drift until the sparks turn orange, then let go for a <b>mini-turbo</b>!</li>
+          <li>Drive over the glowing orange <b>boost pads</b> to zoom, and grab the gold <b>coins</b>.</li>
+          <li>Purple <b>mystery boxes</b> give you a turbo, a bubble shield, a super star, or drop a banana behind you.</li>
+          <li>Bananas and swirly patches only make you spin for a second. Whee!</li>
+          <li>Behind? You get a little extra speed, and if you fall far behind you get a free <b>"Catch up!"</b> jump.</li>
+          <li>Press <span class="uk-kbd">Esc</span> to pause. Everybody gets an award at the end!</li>
         </ul>
       </details>
+    </main>
 
-      <div class="setup-actions">
-        <button id="startBtn" class="btn big green">🏁 Start the race!</button>
+    <footer class="rr-dock">
+      <div class="dock-in uk-panel">
+        <div id="dockSum" class="dock-sum"></div>
+        <button id="startBtn" class="uk-btn primary xl shine"><span>Start the race</span> <b class="arrow">›</b></button>
       </div>
-    </div>
+    </footer>
   </section>
 
   <!-- ============ GAME ============ -->
   <section id="game" class="screen" hidden>
     <canvas id="gl"></canvas>
-    <canvas id="cv"></canvas>
-    <div class="hud-top">
-      <button id="pauseBtn" class="btn small gray">⏸ Pause <kbd>Esc</kbd></button>
-      <div class="race-info"><span id="trackName"></span><span id="raceTime"></span></div>
+    <div id="hud"></div>
+    <div id="hudTop" class="hud-top">
+      <div class="race-info"><span id="trackName"></span><span class="sep"></span><span id="raceTime"></span></div>
+      <button id="pauseBtn" class="uk-btn ghost sm icon" title="Pause (Esc)"></button>
     </div>
-    <div id="banner" class="banner"></div>
+    <div id="loading" class="loading" hidden><div class="spinner"></div><p>Loading the 3D world…</p></div>
 
-    <div id="pause" class="overlay" hidden>
-      <div class="ov-card">
-        <div class="ov-icon">⏸️</div>
-        <h2>Paused</h2>
-        <p>Take a breather! Press <kbd>Esc</kbd> to keep racing.</p>
-        <div class="ov-btns">
-          <button id="resumeBtn" class="btn big green">▶ Keep racing</button>
+    <div id="pause" class="uk-modal" hidden>
+      <div class="uk-panel solid pause-card">
+        <span class="kicker">Paused</span>
+        <h2 class="uk-title">Take a breather!</h2>
+        <p class="uk-muted">Press <span class="uk-kbd">Esc</span> to keep racing.</p>
+        <div class="pause-btns">
+          <button id="resumeBtn" class="uk-btn go lg">▶ Keep racing</button>
           <span id="pauseHostOnly">
-            <button id="restartBtn" class="btn blue">🔁 Restart race</button>
-            <button id="endBtn" class="btn purple">🏁 End race &amp; see awards</button>
+            <button id="restartBtn" class="uk-btn blue">Restart race</button>
+            <button id="endBtn" class="uk-btn violet">End race &amp; see awards</button>
           </span>
-          <button id="quitBtn" class="btn gray">⚙️ Back to setup</button>
-          <a class="btn gray" href="../../">🎮 All games</a>
+          <button id="quitBtn" class="uk-btn ghost">Back to setup</button>
+          <a class="uk-btn ghost" href="../../">All games</a>
         </div>
+        <div class="pause-opt"><span class="opt-lbl">Graphics</span><div id="pauseQuality"></div></div>
       </div>
     </div>
 
-    <div id="results" class="overlay" hidden>
-      <div class="results-card">
-        <h1>🏁 Race Complete! 🎊</h1>
-        <p id="resultSub" class="result-sub"></p>
-        <div id="resultList" class="result-list"></div>
-        <div id="resultsHost">
-          <p class="next-label">Next track:</p>
+    <div id="results" class="rr-results" hidden>
+      <div class="res-wrap">
+        <header class="res-head">
+          <span class="kicker">Race complete</span>
+          <h1 class="uk-title">What a <span class="rainbow">race!</span></h1>
+          <p id="resultSub" class="uk-muted"></p>
+        </header>
+        <div id="podium"></div>
+        <div id="resultList" class="res-list"></div>
+        <div id="resultsHost" class="res-next">
+          <p class="opt-lbl">Next track</p>
           <div id="nextTracks" class="next-tracks"></div>
-          <div class="ov-btns">
-            <button id="againBtn" class="btn big green">🔁 Race again!</button>
-            <button id="setupBtn" class="btn big blue">⚙️ Change setup</button>
-            <a class="btn big gray" href="../../">🎮 All games</a>
+          <div class="res-btns">
+            <button id="againBtn" class="uk-btn primary xl shine">Race again ›</button>
+            <button id="setupBtn" class="uk-btn ghost lg">Change setup</button>
+            <a class="uk-btn ghost lg" href="../../">All games</a>
           </div>
         </div>
-        <p id="resultsWait" class="next-label" hidden>⏳ The host can start the next race…</p>
+        <p id="resultsWait" class="res-wait" hidden>⏳ The host can start the next race…</p>
       </div>
     </div>
 
-    <div id="lostConn" class="overlay" hidden>
-      <div class="ov-card">
-        <div class="ov-icon">📡</div>
-        <h2>Lost connection</h2>
-        <p>We can't reach the host computer anymore.</p>
-        <div class="ov-btns"><a class="btn big blue" href="./">🔁 Back to setup</a></div>
+    <div id="lostConn" class="uk-modal" hidden>
+      <div class="uk-panel solid pause-card">
+        <span class="kicker">Online</span>
+        <h2 class="uk-title">Lost connection</h2>
+        <p class="uk-muted">We can't reach the host computer anymore.</p>
+        <div class="pause-btns"><a class="uk-btn blue lg" href="./">Back to setup</a></div>
       </div>
     </div>
   </section>
 
+  <script src="../../shared/vendor/gsap/gsap.min.js"></script>
   <script src="../../shared/fx.js"></script>
   <script src="../../shared/family.js"></script>
   <script src="../../shared/net.js"></script>
+  <script src="../../shared/ui-kit.js"></script>
   <script src="track-data.js"></script>
-  <script src="game.js"></script>
+  <script type="module" src="game.js"></script>
+  <script>
+    // opened straight from a file? 3D models and modules need a tiny web server
+    if (location.protocol === 'file:') {
+      const n = document.getElementById('noGL'); n.hidden = false;
+      n.innerHTML = '<b>Rainbow Rally needs a tiny web server.</b><span>In the main folder (the one with all the games) run <code>python -m http.server</code>, then open http://localhost:8000 (see the README).</span>';
+    }
+  </script>
 </body>
 </html>
