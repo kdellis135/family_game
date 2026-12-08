@@ -62,14 +62,15 @@
   };
   const urlCache = new Map();
   SP.iconURL = function (id) {
-    if (!urlCache.has(id)) urlCache.set(id, SP.icon(id, 64).toDataURL());
+    if (!urlCache.has(id)) urlCache.set(id, SP.icon(id, 96).toDataURL());
     return urlCache.get(id);
   };
   SP.toolURL = function (tool, lvl) {
     const key = 'tool:' + tool + lvl;
-    if (!urlCache.has(key)) urlCache.set(key, SP.tool(tool, lvl, 64).toDataURL());
+    if (!urlCache.has(key)) urlCache.set(key, SP.tool(tool, lvl, 96).toDataURL());
     return urlCache.get(key);
   };
+  SP.resetURLs = () => urlCache.clear();     // the 3D item pictures arrived (w3-icons.js)
 
   function drawSeed(g, it) {
     const crop = PF.CROPS[it.crop] || {};

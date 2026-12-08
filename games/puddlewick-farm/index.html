@@ -6,28 +6,40 @@
   <title>Puddlewick Farm · Family Game Night</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌻</text></svg>">
   <link rel="stylesheet" href="../../shared/base.css">
+  <link rel="stylesheet" href="../../shared/ui-kit.css">
   <link rel="stylesheet" href="style.css">
+  <!-- 3D library (vendored copy, see shared/vendor). Needs a web server: python -m http.server -->
+  <script type="importmap">
+    { "imports": { "three": "../../shared/vendor/three/three.module.min.js", "three/addons/": "../../shared/vendor/three/addons/" } }
+  </script>
 </head>
-<body>
+<body class="uk farm">
+  <div class="pf-bg" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
+
   <!-- ============ SETUP ============ -->
   <section id="setup" class="screen">
-    <div class="setup-card">
-      <a href="../../" class="back-link">← All games</a>
-      <div class="setup-title">
-        <div class="hero">🌻<span class="hero-pet">🐕</span></div>
-        <h1>Puddlewick Farm</h1>
-        <p>Grow crops, make friends, explore the Glitter Caves and light up the town together!</p>
-        <div class="feature-row">
-          <span>🌱 40+ crops & goodies</span><span>🐔 Animals & pets</span><span>🎣 Fishing</span><span>⛏️ 30 cave floors</span><span>💞 6 villagers</span><span>🎉 Festivals</span><span>🌐 Online</span>
-        </div>
+    <header class="pf-head">
+      <a href="../../" class="uk-btn ghost sm back">← All games</a>
+      <div class="pf-logo">
+        <span class="kicker">Family Game Night</span>
+        <div class="hero"><span class="hero-sun">🌻</span><span class="hero-pet">🐕</span></div>
+        <h1 class="uk-title">Puddlewick <span class="harvest">Farm</span></h1>
+        <div class="pf-rule"></div>
       </div>
+      <p class="tagline">Grow crops, make friends, explore the Glitter Caves and light up the town together!</p>
+      <div class="hero-crops" id="heroCrops"></div>
+      <div class="feature-row">
+        <span class="uk-chip">🌱 40+ crops & goodies</span><span class="uk-chip">🐔 Animals & pets</span><span class="uk-chip">🎣 Fishing</span><span class="uk-chip">⛏️ 30 cave floors</span><span class="uk-chip">💞 6 villagers</span><span class="uk-chip">🎉 Festivals</span><span class="uk-chip">🌐 Online</span>
+      </div>
+    </header>
 
-      <div id="farmBox">
-        <h3>🏡 Pick a farm</h3>
+    <main class="pf-steps">
+      <section id="farmBox" class="uk-panel pf-step">
+        <h2 class="uk-step"><i>1</i> Pick a farm <small>saves live in this browser</small></h2>
         <div id="slots" class="slots"></div>
         <div class="slot-tools">
-          <label class="btn small gray file-btn">📂 Import a save file<input type="file" id="importFile" accept=".json,application/json" hidden></label>
-          <span class="lobby-hint">Saves live in this browser. Export one to move a farm to another computer.</span>
+          <label class="uk-btn ghost sm file-btn">📂 Import a save file<input type="file" id="importFile" accept=".json,application/json" hidden></label>
+          <span class="lobby-hint">Export a farm to move it to another computer.</span>
         </div>
         <div id="newFarm" class="new-farm">
           <h3>🌱 A brand-new farm</h3>
@@ -35,16 +47,21 @@
             <label>Farm name <input type="text" id="farmName" maxlength="18" value="Sunny Farm"></label>
             <label>Pet's name <input type="text" id="petName" maxlength="14" value="Biscuit"></label>
           </div>
-          <div class="nf-row"><span class="nf-label">Your pet</span><div id="petPick" class="choices"></div></div>
+          <div class="nf-row"><span class="opt-lbl">Your pet</span><div id="petPick" class="uk-seg"></div></div>
         </div>
-        <div class="nf-row"><span class="nf-label">How long is a day?</span><div id="dayPick" class="choices"></div></div>
-      </div>
+        <div class="opt-row">
+          <div class="opt"><span class="opt-lbl">How long is a day?</span><div id="dayPick" class="uk-seg"></div></div>
+          <div class="opt"><span class="opt-lbl">Graphics</span><div id="qualityPick"></div></div>
+        </div>
+      </section>
 
-      <h3>👨‍👩‍👧‍👦 Who's farming?</h3>
-      <div id="lobby"></div>
+      <section class="uk-panel pf-step">
+        <h2 class="uk-step"><i>2</i> Who's farming?</h2>
+        <div id="lobby"></div>
+      </section>
 
-      <details class="how">
-        <summary>📜 How to play</summary>
+      <details class="uk-panel how">
+        <summary>How to play</summary>
         <ul>
           <li>🧰 Your <b>toolbelt</b> (first hotbar slot) picks the right tool by itself: dig grass, water soil, chop trees, break rocks, cut weeds, fish in water. Just face something and press <b>USE</b>.</li>
           <li>🌱 Pick seeds in your hotbar (<b>CYCLE</b> key), then USE on dug soil. Water every day (rain does it for you). When a crop shows a big picture, USE to pick it!</li>
@@ -53,46 +70,54 @@
           <li>🎣 Fishing: face water and USE. When <b>!</b> pops up press USE, then tap USE whenever the fish is in the green.</li>
           <li>😴 When everyone goes to bed (TALK at the house), the day ends. At 2am everybody is carried home. Nothing bad ever happens!</li>
           <li>🤝 Teamwork: harvesting or mining near each other gives bonuses, and shipping together gives a family bonus.</li>
-          <li>⌨️ Keys: <b>WASD</b> + E use / Q talk / R next item · <b>Arrows</b> + / use / . talk / , next · <b>IJKL</b> + U / O / P · <b>Numpad</b> 8456 + 0 / 7 / 9 · Gamepads: stick, A use, B talk, X/Y/bumpers items, triggers map · <kbd>Esc</kbd> pause & save.</li>
+          <li>⌨️ Keys: <b>WASD</b> + E use / Q talk / R next item · <b>Arrows</b> + / use / . talk / , next · <b>IJKL</b> + U / O / P · <b>Numpad</b> 8456 + 0 / 7 / 9 · Gamepads: stick, A use, B talk, X/Y/bumpers items, triggers map · <span class="uk-kbd">Esc</span> pause & save.</li>
           <li>🗺️ Map keys: <b>F</b> (WASD) · <b>'</b> (Arrows) · <b>H</b> (IJKL) · <b>Num +</b> (Numpad) · <b>M</b> when you play alone. Dark parts of the map are still unexplored!</li>
           <li>👀 Look at the box next to the square you face: it says what is there and which key does what. The card above your hotbar shows what you are holding.</li>
-          <li>🖱️ Alone at a computer? Click to use, right-click to talk, mouse wheel or 1-0 to pick items, <kbd>Tab</kbd> for the backpack.</li>
+          <li>🖱️ Alone at a computer? Click to use, right-click to talk, mouse wheel or 1-0 to pick items, <span class="uk-kbd">Tab</span> for the backpack.</li>
+          <li>🖥️ The 3D farm needs a web server (see the README). Slow computer? Set <b>Graphics</b> to Medium or Low.</li>
         </ul>
       </details>
-    </div>
+    </main>
   </section>
 
   <!-- ============ GAME ============ -->
   <section id="game" class="screen" hidden>
+    <canvas id="cv3"></canvas>
     <canvas id="cv"></canvas>
     <div id="vps"></div>
     <div id="hudTop" class="hud-top"></div>
     <div id="tracker" class="tracker"></div>
     <div id="netChip" class="net-chip" hidden></div>
-    <button id="pauseBtn" class="pause-btn" title="Pause & save (Esc)">⏸</button>
+    <button id="pauseBtn" class="uk-btn ghost icon pause-btn" title="Pause & save (Esc)">⏸</button>
   </section>
 
-  <div id="summary" class="overlay summary" hidden></div>
+  <div id="summary" class="uk-modal summary" hidden></div>
 
-  <div id="pause" class="overlay" hidden>
-    <div class="sum-card pause-card">
-      <h1>⏸ Paused</h1>
-      <p id="pauseWho" class="sum-sub"></p>
+  <div id="pause" class="uk-modal" hidden>
+    <div class="uk-panel solid pause-card">
+      <span class="kicker">Paused</span>
+      <h2 class="uk-title">Time for a cup of cocoa</h2>
+      <p id="pauseWho" class="uk-muted"></p>
       <div class="pause-btns">
-        <button class="btn big green" id="resumeBtn">▶ Keep farming</button>
-        <button class="btn blue" id="saveBtn">💾 Save now</button>
-        <button class="btn blue" id="exportBtn">⬇ Export save file</button>
-        <button class="btn gray" id="quitBtn">🏠 Save & quit</button>
+        <button class="uk-btn go lg" id="resumeBtn">▶ Keep farming</button>
+        <div class="pause-row">
+          <button class="uk-btn blue" id="saveBtn">💾 Save now</button>
+          <button class="uk-btn ghost" id="exportBtn">⬇ Export save file</button>
+        </div>
+        <button class="uk-btn ghost" id="quitBtn">🏠 Save & quit</button>
       </div>
+      <div class="pause-opt"><span class="opt-lbl">Graphics</span><div id="pauseQuality"></div><small id="qualityNote" class="hint"></small></div>
       <p id="pauseMsg" class="sum-saved"></p>
     </div>
   </div>
 
-  <div id="waiting" class="overlay" hidden>
-    <div class="sum-card"><h1 id="waitTitle">⏳ Walking to the farm…</h1><p id="waitText" class="sum-sub">Waiting for the host to send the farm.</p>
-      <a class="btn gray" href="./">← Back</a></div>
+  <div id="waiting" class="uk-modal" hidden>
+    <div class="uk-panel solid wait-card"><div class="spinner"></div><h2 id="waitTitle" class="uk-title">Walking to the farm…</h2><p id="waitText" class="uk-muted">Waiting for the host to send the farm.</p>
+      <a class="uk-btn ghost" href="./">← Back</a></div>
   </div>
 
+  <script src="../../shared/vendor/gsap/gsap.min.js"></script>
+  <script src="../../shared/ui-kit.js"></script>
   <script src="../../shared/fx.js"></script>
   <script src="../../shared/family.js"></script>
   <script src="../../shared/net.js"></script>
@@ -114,5 +139,7 @@
   <script src="save.js"></script>
   <script src="ui.js"></script>
   <script src="main.js"></script>
+  <!-- the 3D world (falls back to the 2D farm if WebGL is missing) -->
+  <script type="module" src="world3d.js"></script>
 </body>
 </html>

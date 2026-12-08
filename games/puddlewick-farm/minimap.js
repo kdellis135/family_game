@@ -224,7 +224,7 @@
     });
   }
   function label(g, text, x, y, fs, bg, fg, alpha = 1) {
-    g.font = `700 ${fs}px Fredoka, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `700 ${fs}px Rubik, Fredoka, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     const w = g.measureText(text).width + fs * .9, h = fs * 1.45;
     g.globalAlpha = alpha;
     g.fillStyle = bg; rr(g, x - w / 2, y - h / 2, w, h, h / 2); g.fill();
@@ -239,8 +239,9 @@
     const r = MM.miniRect(vp, A, opts.split);
     const pad = 5;
     // frame
-    g.fillStyle = 'rgba(255,248,232,.95)'; rr(g, r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2 + 24, 12); g.fill();
-    g.strokeStyle = f.color; g.lineWidth = 3; g.stroke();
+    g.fillStyle = 'rgba(10,6,4,.3)'; rr(g, r.x - pad + 1, r.y - pad + 4, r.w + pad * 2, r.h + pad * 2 + 24, 13); g.fill();
+    g.fillStyle = 'rgba(48,35,25,.92)'; rr(g, r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2 + 24, 13); g.fill();
+    g.strokeStyle = f.color; g.lineWidth = 2.5; g.stroke();
     g.save(); rr(g, r.x, r.y, r.w, r.h, 6); g.clip();
     g.imageSmoothingEnabled = false;
     g.drawImage(terrain(A, now), r.x, r.y, r.w, r.h);
@@ -266,17 +267,17 @@
     g.restore();
     // caption
     const name = A.def.name || '';
-    g.font = `700 13px Fredoka, sans-serif`; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#23304a';
+    g.font = `700 13px Rubik, Fredoka, sans-serif`; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#fff7ea';
     let cap = `${A.def.icon || ''} ${name}`;
     while (g.measureText(cap).width > r.w - 34 && cap.length > 4) cap = cap.slice(0, -2);
     if (cap.length < `${A.def.icon || ''} ${name}`.length) cap += '…';
     g.fillText(cap, r.x, r.y + r.h + 12);
     // the map key
     const kt = opts.mapKey || 'M';
-    g.font = `700 11px Fredoka, sans-serif`;
+    g.font = `700 11px Rubik, Fredoka, sans-serif`;
     const kw = g.measureText(kt).width + 10;
-    g.fillStyle = '#23304a'; rr(g, r.x + r.w - kw - 18, r.y + r.h + 4, kw, 17, 5); g.fill();
-    g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(kt, r.x + r.w - kw / 2 - 18, r.y + r.h + 13);
+    g.fillStyle = '#fff6e4'; rr(g, r.x + r.w - kw - 18, r.y + r.h + 4, kw, 17, 5); g.fill();
+    g.fillStyle = '#2a1a0e'; g.textAlign = 'center'; g.fillText(kt, r.x + r.w - kw / 2 - 18, r.y + r.h + 13);
     emoji(g, '🗺️', r.x + r.w - 7, r.y + r.h + 12, 13);
     return { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 + 24 };
   };
@@ -314,19 +315,20 @@
     const m = Math.min(24, vp.w * .03);
     const topR = opts.split ? 92 : 48, botR = opts.bottom || 100;
     const px = vp.x + m, py = vp.y + topR, pw = vp.w - m * 2, ph = vp.h - topR - botR;
-    g.fillStyle = 'rgba(20,30,40,.45)'; g.fillRect(vp.x, vp.y, vp.w, vp.h);
-    g.fillStyle = '#fff4dc'; rr(g, px, py, pw, ph, 20); g.fill();
-    g.strokeStyle = f.color; g.lineWidth = 5; g.stroke();
+    g.fillStyle = 'rgba(12,8,6,.55)'; g.fillRect(vp.x, vp.y, vp.w, vp.h);
+    const bg = g.createLinearGradient(0, py, 0, py + ph); bg.addColorStop(0, '#3e2d20'); bg.addColorStop(1, '#271c14');
+    g.fillStyle = bg; rr(g, px, py, pw, ph, 22); g.fill();
+    g.strokeStyle = f.color; g.lineWidth = 3; g.stroke();
     const fs = clamp(Math.min(pw, ph) * .045, 14, 24);
     // title
     const inMine = !!A.mine;
-    g.fillStyle = '#23304a'; g.font = `800 ${Math.round(fs * 1.15)}px Fredoka, sans-serif`; g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillStyle = '#fff7ea'; g.font = `800 ${Math.round(fs * 1.1)}px Unbounded, Rubik, sans-serif`; g.textAlign = 'left'; g.textBaseline = 'middle';
     g.fillText(inMine ? `⛏️ ${A.def.name}` : '🗺️ Map of Puddlewick', px + 16, py + fs * 1.2);
-    g.textAlign = 'right'; g.font = `600 ${Math.round(fs * .75)}px Fredoka, sans-serif`; g.fillStyle = '#6b6f80';
+    g.textAlign = 'right'; g.font = `600 ${Math.round(fs * .75)}px Rubik, Fredoka, sans-serif`; g.fillStyle = '#ad9677';
     g.fillText(`Press ${opts.mapKey || 'M'} to close`, px + pw - 16, py + fs * 1.2);
     const top = py + fs * 3.2, inner = { x: px + 14, y: top, w: pw - 28, h: ph - (top - py) - 14 - fs * 1.4 };
     // legend
-    g.textAlign = 'left'; g.font = `600 ${Math.round(fs * .7)}px Fredoka, sans-serif`; g.fillStyle = '#4a4f63';
+    g.textAlign = 'left'; g.font = `600 ${Math.round(fs * .7)}px Rubik, Fredoka, sans-serif`; g.fillStyle = '#d9c4a2';
     g.fillText('⬛ = not explored yet · walk there to discover it!   ❓ = a place you have never been', px + 16, py + ph - fs * .9);
     if (inMine) { drawArea(g, A, inner, f, now, true); return; }
     const s = Math.min(inner.w / world.w, inner.h / world.h);
@@ -343,12 +345,12 @@
         g.drawImage(fog(B), bx, by, bw, bh);
         g.imageSmoothingEnabled = true;
       } else {
-        g.fillStyle = '#3a4058'; g.fillRect(bx, by, bw, bh);
+        g.fillStyle = '#4a3c30'; g.fillRect(bx, by, bw, bh);
         g.fillStyle = 'rgba(255,255,255,.06)';
         for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(bx + bw * ((k * .37) % 1), by + bh * ((k * .61 + .2) % 1), Math.min(bw, bh) * .25, 0, TAU); g.fill(); }
       }
       g.restore();
-      g.strokeStyle = id === A.id ? f.color : 'rgba(80,60,30,.5)'; g.lineWidth = id === A.id ? 4 : 2; rr(g, bx, by, bw, bh, 8); g.stroke();
+      g.strokeStyle = id === A.id ? f.color : 'rgba(255,228,185,.28)'; g.lineWidth = id === A.id ? 4 : 2; rr(g, bx, by, bw, bh, 8); g.stroke();
       if (known) {
         const isz = clamp(s * 2.6, 13, 24);
         places(B).forEach(p => {
@@ -358,7 +360,7 @@
           if (p.big && s >= 3.2) labels.push({ text: p.name, x, y: y + isz * .9, fs: Math.round(fs * .62), bg: 'rgba(255,255,255,.9)', fg: '#3b3550' });
         });
       }
-      labels.push({ text: known ? `${B.def.icon} ${B.def.name}` : (B.def.needs && !S.unlocked[B.def.needs] ? '🔒 ???' : '❓ ???'), x: bx + bw / 2, y: by + Math.min(bh * .14, fs * 1.3) + 4, fs: Math.round(fs * .85), bg: known ? 'rgba(35,48,74,.88)' : 'rgba(255,255,255,.85)', fg: known ? '#fff' : '#3a4058', area: 1 });
+      labels.push({ text: known ? `${B.def.icon} ${B.def.name}` : (B.def.needs && !S.unlocked[B.def.needs] ? '🔒 ???' : '❓ ???'), x: bx + bw / 2, y: by + Math.min(bh * .14, fs * 1.3) + 4, fs: Math.round(fs * .85), bg: known ? 'rgba(24,16,11,.9)' : 'rgba(255,246,228,.9)', fg: known ? '#fff7ea' : '#4a3a2a', area: 1 });
       // farmers in this area (and in the caves: shown at the cave)
       if (known) drawPlayers(g, B, bx, by, s, f.id, true);
       if (id === 'forest') S.farmers.forEach(o => {

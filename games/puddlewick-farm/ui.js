@@ -149,7 +149,7 @@
     const fest = E.festivalOn();
     const html = `
       <div class="hud-date"><b>${se.icon} ${se.name} ${S.day}</b><small>${E.weekday()} · Year ${S.year}</small></div>
-      <div class="hud-time"><span>${wt.icon}</span><b>${E.fmtTime(S.time)}</b></div>
+      <div class="hud-time"><span>${S.weather === 'sun' && (S.time >= 19.5 * 60 || S.time < 6 * 60) ? '🌙' : wt.icon}</span><b>${E.fmtTime(S.time)}</b></div>
       <div class="hud-money" title="Family wallet">${money(S.money)}</div>
       ${S.stars ? `<div class="hud-stars">⭐ ${S.stars}</div>` : ''}
       ${E.fest || (PF.Sync.fest && !E.isAuth()) ? `<div class="hud-fest">${(E.festivalToday() || {}).icon || '🎉'} ${E.fest ? Math.ceil(E.fest.t) : PF.Sync.fest.t}s · ${E.fest ? E.fest.score : PF.Sync.fest.score} pts</div>` : fest ? `<div class="hud-fest">${fest.icon} ${esc(fest.name)} today!</div>` : ''}
@@ -202,10 +202,13 @@
   // lp.menu = { kind, args, tab, focus, sel }
   UI.open = function (lp, kind, args = {}) {
     if (kind === 'talk' && lp.menu && lp.menu.kind === 'talk' && lp.menu.args.npc === args.npc && (args.react || args.gave)) { lp.menu.args = args; lp.menu.typed = 0; UI.render(lp); return; }
+    const wasOpen = !!lp.menu;
     lp.menu = { kind, args, tab: args.tab || 0, focus: 0, typed: 0, qty: 1 };
     lp.ui.menu.hidden = false;
     UI.render(lp);
     FX.play('pop');
+    const box = lp.ui.menu.querySelector('.menu');
+    if (!wasOpen && box && window.gsap) gsap.fromTo(box, { scale: .9, y: 18, opacity: 0 }, { scale: 1, y: 0, opacity: 1, duration: .38, ease: 'back.out(1.7)', clearProps: 'transform,opacity' });
   };
   UI.close = function (lp) {
     if (!lp.menu) return;
@@ -746,24 +749,29 @@
       <div class="sum-col" style="--pc:${r.color}">
         <div class="sum-who"><span class="av" style="background:${r.color}">${r.avatar}</span><b>${esc(r.name)}</b></div>
         <div class="sum-items">${r.items.length ? r.items.map(it => `<span title="${esc(E.item(it.id).name)}">${icon(it.id)}<b>×${it.n}</b><small>${it.value}</small></span>`).join('') : '<small>Nothing shipped today</small>'}</div>
-        <div class="sum-total">${money(r.total)}</div>
+        <div class="sum-total">💰 <span data-count="${Math.floor(r.total)}">${Math.floor(r.total).toLocaleString()}</span></div>
         <div class="sum-today">${todayBadges(r.today)}</div>
       </div>`).join('');
-    el.innerHTML = `<div class="sum-card">
-      <h1>${sum.passedOut ? '😴 Everyone dozed off!' : '🌙 Good night!'}</h1>
+    el.innerHTML = `<div class="sum-card uk-panel solid">
+      <span class="kicker">End of the day</span>
+      <h1 class="uk-title">${sum.passedOut ? '😴 Everyone dozed off!' : '🌙 Good night!'}</h1>
       <p class="sum-sub">${se.icon} ${se.name} ${sum.day}, year ${sum.year} is done.${sum.passedOut ? ' (It was 2am, so you were carried home. No worries!)' : ''}</p>
       <div class="sum-cols">${cols}</div>
       <div class="sum-family">
-        <div>📦 Shipped: <b>${money(sum.total)}</b></div>
+        <div>📦 Shipped: <b>💰 <span data-count="${Math.floor(sum.total)}">${Math.floor(sum.total).toLocaleString()}</span></b></div>
         ${sum.bonus ? `<div>🤝 Family teamwork bonus: <b>+${sum.bonus}</b></div>` : ''}
         <div>👛 Family wallet: <b>${money(sum.money)}</b></div>
       </div>
       ${sum.next.newSeason ? `<div class="sum-season">${ns.icon} <b>${ns.name} is here!</b> New seeds are in the shop.${sum.next.season === 0 ? ` Happy year ${sum.next.year}! 🎉` : ''}</div>` : ''}
       <p class="sum-next">☀️ Next: <b>${ns.icon} ${ns.name} ${sum.next.day}</b> · ${w.icon} ${w.name}${sum.festival ? ` · 🎉 ${esc(sum.festival.name)} today!` : ''}${sum.birthdays.length ? ` · 🎂 ${esc(sum.birthdays.join(', '))}'s birthday` : ''}</p>
       <p class="sum-saved" id="sumSaved">${isAuth ? (PF.Save.slot ? '💾 Farm saved!' : '') : '💾 The host saved the farm.'}</p>
-      <button class="btn big green" id="sumNext">☀️ Wake up! <kbd>USE</kbd></button>
+      <button class="uk-btn primary xl shine" id="sumNext">☀️ Wake up! <span class="uk-kbd">USE</span></button>
     </div>`;
-    el.hidden = false;
+    if (window.UIKit) {
+      UIKit.openModal(el);
+      UIKit.stagger(el.querySelectorAll('.sum-col'), { y: 30, each: .09, delay: .2 });
+      el.querySelectorAll('[data-count]').forEach(c => UIKit.countUp(c, +c.dataset.count, { duration: 1.2, format: n => Math.round(n).toLocaleString() }));
+    } else el.hidden = false;
     $('sumNext').onclick = () => UI.onSummaryNext && UI.onSummaryNext();
     FX.play('win');
     if (sum.total >= 500) FX.confetti(1800);

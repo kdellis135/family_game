@@ -13,7 +13,22 @@
   const h2 = (x, y, s = 0) => { let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
   let cv, g, W = 0, H = 0, DPR = 1;
-  R.init = function (canvas) { cv = canvas; g = cv.getContext('2d'); R.resize(); };
+  let bootT = 0;
+  R.init = function (canvas) {
+    cv = canvas; g = cv.getContext('2d'); R.resize(); bootT = performance.now();
+    const c3 = document.getElementById('cv3');
+    if (c3 && PF.W3 && PF.W3.init && !PF.W3.failed) PF.W3.init(c3);
+  };
+  // the 3D world (world3d.js) draws the farm when WebGL works; the 2D drawing below is the fallback
+  R.use3D = () => !!(PF.W3 && PF.W3.active && PF.W3.active());
+  R.loading3D = () => !!(PF.W3 && PF.W3.init && !PF.W3.failed && !R.use3D() && performance.now() - bootT < 9000);
+  // screen pixels -> world tile coordinates (floats) in a viewport
+  R.pickWorld = function (vp, sx, sy) {
+    if (R.use3D()) return PF.W3.pick(vp, sx, sy);
+    if (!vp.cam || !vp.cam.init) return null;
+    return { x: vp.cam.x + (sx - (vp.x + vp.w / 2)) / vp.k, y: vp.cam.y + (sy - (vp.y + vp.h / 2)) / vp.k };
+  };
+  R.clearAll = function () { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.restore(); };
   R.resize = function () {
     DPR = Math.min(2, window.devicePixelRatio || 1);
     W = innerWidth; H = innerHeight;
@@ -23,6 +38,7 @@
   R.size = () => ({ W, H });
   R.ctx = () => g;
   R.hand = {};      // fid -> picture of what a LOCAL farmer holds right now (the tool the toolbelt will use)
+  R.handTool = {};  // fid -> tool id the toolbelt will use (the 3D farmer holds that tool)
 
   // ================================================================== EFFECTS STATE
   const parts = [], floats = [], gains = [];
@@ -37,6 +53,7 @@
     harvest: ['#fff59d', '#ffffff', '#ffcc80'], chop: ['#b07a45', '#d9a86c'],
   };
   R.fx = function (ev) {
+    if (PF.W3 && PF.W3.fx) PF.W3.fx(ev);
     const n = ev.kind === 'harvest' ? 12 : ev.kind === 'slimepop' ? 16 : 8;
     if (ev.kind === 'heart' || ev.kind === 'hearts') {
       for (let i = 0; i < (ev.kind === 'hearts' ? 5 : 2); i++) parts.push({ area: ev.area, x: ev.x + (Math.random() - .5) * .6, y: ev.y, vx: (Math.random() - .5) * .6, vy: -1.2 - Math.random(), life: 1.4, max: 1.4, emoji: '💗', size: .38 });
@@ -438,6 +455,8 @@
 
   // vp: { x, y, w, h, k, cam, fid, target, tool, fishing }
   R.drawViewport = function (vp, now, dt) {
+    if (R.use3D()) return drawViewport3D(vp, now, dt);
+    if (R.loading3D()) return drawLoading(vp, now);
     const S = E.S, t = now / 1000;
     const f = E.farmerById(vp.fid); if (!f) return;
     const A = E.area(f.area); if (!A) return;
@@ -544,7 +563,7 @@
     weather(vp, A, t);
     lighting(vp, A, t, ox, oy, x0, x1, y0, y1);
     // screen-space labels
-    labels(vp, A, t, ox, oy);
+    labels(vp, A, t, (x, y, h = 0) => [ox + x * k, oy + (y - h * 1.1) * k], k);
     // minimap (corner) or the big map
     if (PF.MM && !vp.menu) {
       if (vp.bigMap) { PF.MM.drawBig(g, vp, f, A, now, vp.mmOpts || {}); vp.mmRect = null; }
@@ -746,15 +765,85 @@
   }
 
   // ------------------------------------------------------------------ name tags, floating text, item gains, tool hint
-  function labels(vp, A, t, ox, oy) {
-    const S = E.S, k = vp.k;
-    const toS = (x, y) => [ox + x * k, oy + y * k];
+  // ------------------------------------------------------------------ the 3D view: world by world3d.js, labels on this canvas
+  function drawLoading(vp, now) {
+    g.save(); g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.fillStyle = '#16233a'; g.fillRect(vp.x, vp.y, vp.w, vp.h);
+    g.fillStyle = '#f5f6ff'; g.font = '600 20px Rubik, Rubik, Fredoka, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('🌻 Walking to the farm' + '.'.repeat(1 + Math.floor(now / 400) % 3), vp.x + vp.w / 2, vp.y + vp.h / 2);
+    g.restore();
+  }
+  function drawViewport3D(vp, now, dt) {
+    const t = now / 1000;
+    const f = E.farmerById(vp.fid); if (!f) return;
+    const A = E.area(f.area); if (!A) return;
+    PF.W3.view(vp, f, A, now, dt);
+    g.save();
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.beginPath(); g.rect(vp.x, vp.y, vp.w, vp.h); g.clip();
+    g.clearRect(vp.x, vp.y, vp.w, vp.h);
+    const toS = (x, y, h = 0) => PF.W3.project(vp, x, y, h) || [-9999, -9999];
+    bubbles3D(vp, A, t, toS);
+    labels(vp, A, t, toS, vp.kk || vp.k);
+    if (PF.MM && !vp.menu) {
+      if (vp.bigMap) { PF.MM.drawBig(g, vp, f, A, now, vp.mmOpts || {}); vp.mmRect = null; }
+      else vp.mmRect = vp.noMini ? null : PF.MM.drawMini(g, vp, f, A, now, vp.mmOpts || {});
+    } else vp.mmRect = null;
+    g.restore();
+  }
+  // little picture bubbles: animal goodies ready, machines done, sleepy farmers
+  function bubble(sx, sy, img, k) {
+    const r = Math.max(13, k * .26);
+    g.fillStyle = 'rgba(30,24,40,.25)'; g.beginPath(); g.arc(sx + 1, sy + 3, r, 0, TAU); g.fill();
+    g.fillStyle = '#fffdf6'; g.strokeStyle = '#e9dcc0'; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, r, 0, TAU); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(sx - r * .3, sy + r * .85); g.lineTo(sx, sy + r * 1.35); g.lineTo(sx + r * .3, sy + r * .85); g.fill();
+    if (img) g.drawImage(img, sx - r * .72, sy - r * .72, r * 1.44, r * 1.44);
+  }
+  function bubbles3D(vp, A, t, toS) {
+    const k = vp.kk || vp.k;
+    E.entities(A.id).forEach(e => {
+      if (e.kind !== 'animal' || !e.produce) return;
+      const D = PF.ANIMALS[e.ak]; if (!D) return;
+      const [sx, sy] = toS(e.x, e.y, D.size * .9 + .55 + Math.sin(t * 3 + e.x) * .05);
+      bubble(sx, sy, SP.icon(D.produce, 48), k);
+    });
+    (vp.bubbles || []).forEach(b => {
+      const [sx, sy] = toS(b.x, b.z, b.h + Math.sin(t * 3 + b.x) * .05);
+      if (b.id) bubble(sx, sy, SP.icon(b.id, 48), k);
+      else { g.globalAlpha = .9; SP.drawEmoji(g, '⏳', sx, sy, Math.max(16, k * .3), 32); g.globalAlpha = 1; }
+    });
+    E.S.farmers.forEach(o => {
+      if (!o.online || o.sleeping || o.area !== A.id || o.energy > 0) return;
+      const p = R.posOf(o), [sx, sy] = toS(p.x + .3, p.y, 1.35 + Math.sin(t * 2) * .05);
+      SP.drawEmoji(g, '💤', sx, sy, Math.max(16, k * .3), 32);
+    });
+  }
+
+  // a farmer's name chip in 3D: their emoji in a white badge + name on their colour
+  function nameChip(o, sx, sy, fs) {
+    g.font = `700 ${fs}px Rubik, Fredoka, sans-serif`;
+    const tw = g.measureText(o.name).width, h = fs * 1.7, bw = h, w = tw + bw + fs * .9;
+    const x = sx - w / 2, y = sy - h / 2;
+    g.fillStyle = 'rgba(20,16,36,.28)'; rr(g, x + 1, y + 3, w, h, h / 2); g.fill();
+    g.fillStyle = o.color; rr(g, x, y, w, h, h / 2); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2; g.stroke();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(x + h / 2, sy, h / 2 - 3, 0, TAU); g.fill();
+    SP.drawEmoji(g, o.avatar, x + h / 2, sy + 1, h * .56, 48);
+    g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.18)'; g.strokeText(o.name, x + bw + fs * .25, sy + 1);
+    g.fillText(o.name, x + bw + fs * .25, sy + 1);
+    g.textAlign = 'center';
+    g.beginPath(); g.moveTo(sx - 6, y + h - 1); g.lineTo(sx, y + h + 7); g.lineTo(sx + 6, y + h - 1); g.fillStyle = o.color; g.fill();
+  }
+  function labels(vp, A, t, toS, k) {
+    const S = E.S;
     g.textAlign = 'center'; g.textBaseline = 'middle';
     const fs = Math.max(11, Math.min(15, k * .22));
     S.farmers.forEach(o => {
       if (!o.online || o.sleeping || o.area !== A.id) return;
-      const p = R.posOf(o), [sx, sy] = toS(p.x, p.y - (o.hat ? 1.95 : 1.7));
-      g.font = `600 ${fs}px Fredoka, sans-serif`;
+      const p = R.posOf(o), [sx, sy] = toS(p.x, p.y, o.hat ? 1.78 : 1.55);
+      if (R.use3D()) { nameChip(o, sx, sy, fs); return; }
+      g.font = `600 ${fs}px Rubik, Fredoka, sans-serif`;
       const w = g.measureText(o.name).width + 14;
       g.fillStyle = o.color; rr(g, sx - w / 2, sy - fs * .75, w, fs * 1.5, fs * .75); g.fill();
       g.fillStyle = '#fff'; g.fillText(o.name, sx, sy + 1);
@@ -765,39 +854,41 @@
       if (e.kind !== 'npc' && e.kind !== 'pet') return;
       if (!mp || Math.hypot(e.x - mp.x, e.y - mp.y) > 3.2) return;
       const name = e.kind === 'pet' ? S.pet.name : (PF.VILLAGERS.find(v => v.id === e.id) || {}).name;
-      const [sx, sy] = toS(e.x, e.y - (e.kind === 'pet' ? 1.1 : 1.75));
-      g.font = `600 ${fs - 1}px Fredoka, sans-serif`;
+      const [sx, sy] = toS(e.x, e.y, e.kind === 'pet' ? 1 : 1.6);
+      g.font = `600 ${fs - 1}px Rubik, Fredoka, sans-serif`;
       const w = g.measureText(name).width + 12;
       g.fillStyle = 'rgba(255,255,255,.92)'; rr(g, sx - w / 2, sy - fs * .7, w, fs * 1.4, fs * .7); g.fill();
       g.fillStyle = '#5a3f7a'; g.fillText(name, sx, sy + 1);
     });
     // what's on the target tile, and what USE / TALK would do there
-    if (vp.tile && vp.target && !vp.menu && !vp.bigMap) tileLabel(vp, A, t, toS, me, fs, false);
-    if (vp.hoverTile && vp.hover && !vp.menu && !vp.bigMap) tileLabel(vp, A, t, toS, me, fs, true);
+    if (vp.tile && vp.target && !vp.menu && !vp.bigMap) tileLabel(vp, A, t, toS, me, fs, false, k);
+    if (vp.hoverTile && vp.hover && !vp.menu && !vp.bigMap) tileLabel(vp, A, t, toS, me, fs, true, k);
     floats.forEach(fl => {
       let wx, wy;
-      if (fl.fid) { const o = E.farmerById(fl.fid); if (!o || o.area !== A.id) return; const p = R.posOf(o); wx = p.x; wy = p.y - 2.1; }
-      else { if (fl.area !== A.id) return; wx = fl.x; wy = fl.y; }
-      const [sx, sy0] = toS(wx, wy);
+      let wh = 0;
+      if (fl.fid) { const o = E.farmerById(fl.fid); if (!o || o.area !== A.id) return; const p = R.posOf(o); wx = p.x; wy = p.y; wh = 1.95; }
+      else { if (fl.area !== A.id) return; wx = fl.x; wy = fl.y; wh = .5; }
+      const [sx, sy0] = toS(wx, wy, wh);
       const a = fl.t / fl.life, pop = Math.min(1, fl.t * 6);
       const sy = sy0 - a * 34 - fl.n * 22;
       g.globalAlpha = 1 - Math.max(0, a - .7) / .3;
-      g.font = `700 ${Math.round(fs * 1.15 * (.6 + .4 * pop))}px Fredoka, sans-serif`;
+      g.font = `700 ${Math.round(fs * 1.15 * (.6 + .4 * pop))}px Rubik, Fredoka, sans-serif`;
       g.lineWidth = 4; g.strokeStyle = '#fff'; g.fillStyle = fl.color; g.lineJoin = 'round';
       g.strokeText(fl.text, sx, sy); g.fillText(fl.text, sx, sy);
     });
     g.globalAlpha = 1;
     gains.forEach(q => {
       let wx, wy;
-      if (q.x != null && q.area === A.id) { wx = q.x; wy = q.y - .4; }
-      else { const o = E.farmerById(q.fid); if (!o || o.area !== A.id) return; const p = R.posOf(o); wx = p.x; wy = p.y - 1.4; }
+      let wh;
+      if (q.x != null && q.area === A.id) { wx = q.x; wy = q.y; wh = .4; }
+      else { const o = E.farmerById(q.fid); if (!o || o.area !== A.id) return; const p = R.posOf(o); wx = p.x; wy = p.y; wh = 1.25; }
       const a = q.t / q.life;
-      const [sx, sy0] = toS(wx, wy);
+      const [sx, sy0] = toS(wx, wy, wh);
       const sy = sy0 - a * 40 - q.k * 6;
       g.globalAlpha = 1 - Math.max(0, a - .65) / .35;
       const s = Math.max(22, k * .42);
       g.drawImage(SP.icon(q.id, 48), sx - s / 2, sy - s / 2, s, s);
-      g.font = `700 ${fs}px Fredoka, sans-serif`; g.lineWidth = 3.5; g.strokeStyle = '#fff'; g.fillStyle = '#2e7d32';
+      g.font = `700 ${fs}px Rubik, Fredoka, sans-serif`; g.lineWidth = 3.5; g.strokeStyle = '#fff'; g.fillStyle = '#2e7d32';
       g.strokeText('+' + q.n, sx + s * .55, sy + s * .25); g.fillText('+' + q.n, sx + s * .55, sy + s * .25);
     });
     g.globalAlpha = 1;
@@ -805,21 +896,24 @@
 
   // ------------------------------------------------------------------ the label next to the target tile
   // lines: { t: text, col, b: bold, key: 'E', img: canvas }
+  // label colours for the dark walnut card (info.js picks colours for a light card: map them over)
+  const LCOL = { '#2e7d32': '#a6ee7c', '#1f6fc2': '#8fd0ff', '#c0392b': '#ff9a86', '#8a5a2b': '#f0c890' };
+  const lcol = c => LCOL[c] || c;
   function tileLines(vp, T, far) {
     const K = vp.keys || {}, L = [];
-    L.push({ t: `${T.e ? T.e + ' ' : ''}${T.title}`, b: 1, col: '#23304a', img: T.img ? SP.icon(T.img, 48) : null });
-    if (T.status) L.push({ t: T.status, col: T.statusCol || '#5a5f73' });
-    if (far) { L.push({ t: '👣 Walk closer to use it', col: '#6b6f80' }); return L; }
+    L.push({ t: `${T.e ? T.e + ' ' : ''}${T.title}`, b: 1, col: '#fff7ea', img: T.img ? SP.icon(T.img, 48) : null });
+    if (T.status) L.push({ t: T.status, col: T.statusCol ? lcol(T.statusCol) : '#e6d3b5' });
+    if (far) { L.push({ t: '👣 Walk closer to use it', col: '#c2ad8e' }); return L; }
     const u = T.use;
-    if (T.switchTo) L.push({ key: K.slot1, t: `Hold 🧰 Toolbelt to ${T.switchTo.verb.charAt(0).toLowerCase() + T.switchTo.verb.slice(1)}`, col: '#c25e00', img: vp.betterImg });
-    if (u && u.verb && u.ok) L.push({ key: K.use, t: u.verb, col: '#2e7d32', img: vp.hint });
-    else if (u && u.warn) L.push({ t: u.warn, col: '#c0392b' });
-    if (T.talk) L.push({ key: K.talk, t: T.talk, col: '#5a3f7a' });
-    if (T.warn) L.push({ t: T.warn, col: '#c0392b' });
-    if (T.hint) L.push({ t: T.hint, col: '#2e7d32' });
+    if (T.switchTo) L.push({ key: K.slot1, t: `Hold 🧰 Toolbelt to ${T.switchTo.verb.charAt(0).toLowerCase() + T.switchTo.verb.slice(1)}`, col: '#ffb35a', img: vp.betterImg });
+    if (u && u.verb && u.ok) L.push({ key: K.use, t: u.verb, col: '#a6ee7c', img: vp.hint });
+    else if (u && u.warn) L.push({ t: u.warn, col: '#ff9a86' });
+    if (T.talk) L.push({ key: K.talk, t: T.talk, col: '#dcc2ff' });
+    if (T.warn) L.push({ t: T.warn, col: '#ff9a86' });
+    if (T.hint) L.push({ t: T.hint, col: '#a6ee7c' });
     return L;
   }
-  function tileLabel(vp, A, t, toS, me, fs0, far) {
+  function tileLabel(vp, A, t, toS, me, fs0, far, k) {
     const T = far ? vp.hoverTile : vp.tile, tg = far ? vp.hover : vp.target;
     if (T.plain && (far || vp.moving)) return;          // plain grass: only when standing still
     const L = tileLines(vp, T, far);
@@ -827,16 +921,16 @@
     const lh = fs * 1.5, padX = fs * .7, padY = fs * .45, ic = fs * 1.25;
     let w = 0;
     L.forEach(l => {
-      g.font = `${l.b ? 700 : 600} ${l.b ? fs + 1 : fs}px Fredoka, sans-serif`;
+      g.font = `${l.b ? 700 : 600} ${l.b ? fs + 1 : fs}px Rubik, Fredoka, sans-serif`;
       l.w = g.measureText(l.t).width + (l.img ? ic + 6 : 0);
-      if (l.key) { g.font = `700 ${fs - 2}px Fredoka, sans-serif`; l.kw = g.measureText(l.key).width + fs * .7; l.w += l.kw + 6; }
+      if (l.key) { g.font = `700 ${fs - 2}px Rubik, Fredoka, sans-serif`; l.kw = g.measureText(l.key).width + fs * .7; l.w += l.kw + 6; }
       w = Math.max(w, l.w);
     });
     w += padX * 2; const h = L.length * lh + padY * 2;
     // place it on the far side of the tile (away from the farmer) so it never covers them
-    const [cx, cy] = toS(tg.x + .5, tg.y + .5), k = vp.k;
+    const [cx, cy] = toS(tg.x + .5, tg.y + .5);
     const mp = me ? R.posOf(me) : null;
-    const [px, py] = mp ? toS(mp.x, mp.y - .8) : [cx, cy + k];
+    const [px, py] = mp ? toS(mp.x, mp.y, .73) : [cx, cy + k];
     const dx = cx - px, dy = cy - py;
     const pb = { x0: px - k * .55, x1: px + k * .55, y0: py - k * 1.2, y1: py + k * .95 };   // the farmer + name tag
     let x, y;
@@ -849,22 +943,25 @@
       if (Math.abs(dy) >= Math.abs(dx)) y = dy < 0 ? pb.y1 + 6 : pb.y0 - h - 6; else x = dx > 0 ? pb.x0 - w - 6 : pb.x1 + 6;
       x = clamp(x, vp.x + 8, vp.x + vp.w - w - 8); y = clamp(y, top, Math.max(top, bottom - h));
     }
-    g.globalAlpha = far ? .88 : .96;
-    g.fillStyle = 'rgba(35,48,74,.25)'; rr(g, x + 2, y + 4, w, h, 14); g.fill();
-    g.fillStyle = '#fffdf6'; rr(g, x, y, w, h, 14); g.fill();
-    g.strokeStyle = far ? '#b8bfd0' : (me ? me.color : '#3fa7ff'); g.lineWidth = 3; g.stroke();
+    g.globalAlpha = far ? .9 : 1;
+    g.fillStyle = 'rgba(10,6,4,.3)'; rr(g, x + 1, y + 5, w, h, 14); g.fill();
+    const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, 'rgba(66,48,34,.96)'); gr.addColorStop(1, 'rgba(40,28,20,.96)');
+    g.fillStyle = gr; rr(g, x, y, w, h, 14); g.fill();
+    g.strokeStyle = far ? 'rgba(255,228,185,.35)' : (me ? me.color : '#ffd36b'); g.lineWidth = far ? 1.5 : 2.5; g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,.1)'; g.lineWidth = 1; rr(g, x + 3, y + 2, w - 6, h - 4, 12); g.stroke();
     g.textAlign = 'left'; g.textBaseline = 'middle';
     L.forEach((l, i) => {
       let lx = x + padX; const ly = y + padY + lh * i + lh / 2;
       if (l.key) {
-        g.font = `700 ${fs - 2}px Fredoka, sans-serif`;
-        g.fillStyle = '#23304a'; rr(g, lx, ly - fs * .62, l.kw, fs * 1.24, 6); g.fill();
-        g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(l.key, lx + l.kw / 2, ly + 1); g.textAlign = 'left';
+        g.font = `700 ${fs - 2}px Rubik, Fredoka, sans-serif`;
+        g.fillStyle = '#a88a5c'; rr(g, lx, ly - fs * .62 + 2, l.kw, fs * 1.24, 6); g.fill();
+        g.fillStyle = '#fff6e4'; rr(g, lx, ly - fs * .62, l.kw, fs * 1.24, 6); g.fill();
+        g.fillStyle = '#2a1a0e'; g.textAlign = 'center'; g.fillText(l.key, lx + l.kw / 2, ly + 1); g.textAlign = 'left';
         lx += l.kw + 6;
       }
       if (l.img) { g.drawImage(l.img, lx, ly - ic / 2, ic, ic); lx += ic + 6; }
-      g.font = `${l.b ? 700 : 600} ${l.b ? fs + 1 : fs}px Fredoka, sans-serif`;
-      g.fillStyle = l.col || '#23304a'; g.fillText(l.t, lx, ly + 1);
+      g.font = `${l.b ? 700 : 600} ${l.b ? fs + 1 : fs}px Rubik, Fredoka, sans-serif`;
+      g.fillStyle = l.col || '#fff7ea'; g.fillText(l.t, lx, ly + 1);
     });
     g.globalAlpha = 1;
   }
@@ -877,9 +974,9 @@
     if (F.phase === 'bite') {
       const x = vp.x + vp.w / 2, y = vp.y + vp.h / 2 - vp.k * 2.2;
       const s = 1 + Math.sin(t * 20) * .1;
-      g.font = `800 ${Math.round(56 * s)}px Fredoka, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `800 ${Math.round(56 * s)}px Rubik, Fredoka, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.lineWidth = 8; g.strokeStyle = '#fff'; g.fillStyle = '#ff5d73'; g.strokeText('!', x, y); g.fillText('!', x, y);
-      g.font = `700 18px Fredoka, sans-serif`; g.lineWidth = 5; g.strokeText('Press USE!', x, y + 44); g.fillStyle = '#23304a'; g.fillText('Press USE!', x, y + 44);
+      g.font = `700 18px Rubik, Fredoka, sans-serif`; g.lineWidth = 5; g.strokeText('Press USE!', x, y + 44); g.fillStyle = '#23304a'; g.fillText('Press USE!', x, y + 44);
     } else if (F.phase === 'reel') {
       const bh = Math.min(vp.h * .62, 320), bw = 58;
       const bx = Math.min(vp.x + vp.w - bw - 20, vp.x + vp.w / 2 + vp.k * 1.4), by = vp.y + (vp.h - bh) / 2;
@@ -895,7 +992,7 @@
       // progress
       g.fillStyle = '#e8edf5'; rr(g, bx - 4, by + bh + 12, bw + 8, 14, 7); g.fill();
       g.fillStyle = '#ffb020'; rr(g, bx - 4, by + bh + 12, (bw + 8) * F.progress, 14, 7); g.fill();
-      g.font = `700 14px Fredoka, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#23304a';
+      g.font = `700 14px Rubik, Fredoka, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#23304a';
       g.fillText('Tap USE in 🟩', bx + bw / 2, by - 22);
       for (let i = 0; i < F.maxMiss; i++) { g.globalAlpha = i < F.maxMiss - F.misses ? 1 : .25; SP.drawEmoji(g, '🪝', bx + bw / 2 + (i - (F.maxMiss - 1) / 2) * 16, by + bh + 40, 14, 32); }
       g.globalAlpha = 1;

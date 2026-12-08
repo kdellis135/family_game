@@ -1,0 +1,21 @@
+Puddlewick Farm 3D models
+=========================
+
+All models are by Kenney (www.kenney.nl) and released under Creative Commons Zero (CC0):
+http://creativecommons.org/publicdomain/zero/1.0/  (see License.txt). Crediting is not required, but thank you Kenney!
+
+Packs used
+  - Nature Kit (2.1)         trees, bushes, grass, flowers, rocks, cliffs, crops (crop-*), logs, stumps, lilies
+  - Food Kit (2.0)           ripe crops and food items (carrot, tomato, pumpkin, cheese, pie, ...)
+  - Survival Kit (2.0)       chest, barrel, crates, bucket, workbench, anvil, grinder, tools (axe, hoe, pick, shovel), campfire
+  - Fantasy Town Kit (2.0)   house walls, doors, windows, chimneys, fountain, market stalls, banners, lantern posts, fences
+  - Holiday Kit (2.0)        snowman, present, wreath, string lights, sled, snowy pines
+  - Mini Characters (2.0)    farmers and villagers (assets/models/chars, with Textures/colormap.png)
+  - Cube Pets (1.0)          animals and pets (assets/models/pets, with Textures/colormap.png)
+
+How the files were made
+  farm-nature.glb, farm-food.glb and farm-props.glb are "baked" packs: only the models the game uses were copied
+  out of the kits, each merged into one mesh with vertex colours (no textures), base at y = 0, 1 unit = 1 tile.
+  The characters and pets are the original kit .glb files (they are animated and share one small colour texture).
+  The game also renders small item pictures from these models when it starts (w3-icons.js), so no icon images
+  are stored.

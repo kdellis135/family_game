@@ -30,21 +30,35 @@
     if (!list.some((s, i) => i + 1 === setup.slot)) setup.slot = 1;
     $('slots').innerHTML = list.map((s, i) => {
       const n = i + 1, sel = n === setup.slot ? ' sel' : '';
-      if (!s) return `<button class="slot-card empty${sel}" data-slot="${n}"><span class="sc-ic">🌱</span><b>Slot ${n}: empty</b><small>Start a new farm here</small></button>`;
-      if (s.broken) return `<button class="slot-card broken${sel}" data-slot="${n}"><span class="sc-ic">⚠️</span><b>Slot ${n}: broken save</b><small>Pick it to start over here</small></button>`;
+      if (!s) return `<button class="uk-card slot-card empty${sel}" data-slot="${n}"><span class="sc-ic">🌱</span><b>Slot ${n}: empty</b><small>Start a new farm here</small></button>`;
+      if (s.broken) return `<button class="uk-card slot-card broken${sel}" data-slot="${n}"><span class="sc-ic">⚠️</span><b>Slot ${n}: broken save</b><small>Pick it to start over here</small></button>`;
       const m = s.meta, se = PF.SEASONS[m.season] || PF.SEASONS[0];
-      return `<div class="slot-card${sel}" data-slot="${n}" role="button" tabindex="0"><span class="sc-ic">🌻</span><b>${UI.esc(m.farmName)}</b>
+      return `<div class="uk-card slot-card${sel}" data-slot="${n}" role="button" tabindex="0"><span class="sc-ic">${slotPic(m)}</span><b>${UI.esc(m.farmName)}</b>
         <small>${se.icon} ${se.name} ${m.day}, year ${m.year} · 💰 ${Math.floor(m.money).toLocaleString()}</small>
-        <span class="sc-who">${(m.farmers || []).map(f => `<span title="${UI.esc(f.name)}" style="background:${f.color}">${f.avatar}</span>`).join('')}${m.pet ? ` <span class="sc-pet">${(PF.PETS[m.pet.kind] || PF.PETS.dog).emoji}</span>` : ''}</span>
-        <span class="sc-btns"><button class="btn small gray" data-export="${n}" title="Download this farm as a file">⬇ Export</button>
-        <button class="btn small gray" data-del="${n}">${setup.confirmDel === n ? '❗ Click again to delete' : '🗑'}</button></span></div>`;
+        <span class="sc-who">${(m.farmers || []).map(f => `<span class="uk-badge" title="${UI.esc(f.name)}" style="--c:${f.color}">${f.avatar}</span>`).join('')}${m.pet ? ` <span class="sc-pet">${(PF.PETS[m.pet.kind] || PF.PETS.dog).emoji}</span>` : ''}</span>
+        <span class="sc-btns"><button class="uk-btn ghost sm" data-export="${n}" title="Download this farm as a file">⬇ Export</button>
+        <button class="uk-btn ${setup.confirmDel === n ? 'danger' : 'ghost'} sm" data-del="${n}">${setup.confirmDel === n ? '❗ Click again to delete' : '🗑'}</button></span></div>`;
     }).join('');
     const cur = list[setup.slot - 1];
     $('newFarm').hidden = !!(cur && !cur.broken);
+    $('slots').querySelectorAll('.slot-card').forEach(c => c.classList.toggle('is-selected', c.classList.contains('sel')));
+  }
+  // a season picture for a saved farm (3D crop art once it is ready)
+  function slotPic(m) {
+    const crop = ['carrot', 'tomato', 'pumpkin', 'snowdrop'][m.season] || 'carrot';
+    return PF.W3 && PF.W3.ready ? `<img class="sc-pic" src="${SP.iconURL(crop)}" alt="">` : (PF.SEASONS[m.season] || PF.SEASONS[0]).icon;
+  }
+  // the row of 3D crop pictures under the title
+  function heroCrops() {
+    const el = $('heroCrops'); if (!el || !PF.W3 || !PF.W3.ready) return;
+    el.innerHTML = ['carrot', 'strawberry', 'tomato', 'corn', 'pumpkin', 'watermelon', 'sunflower', 'grapes', 'eggplant', 'egg', 'cheese', 'pie'].map((id, i) => `<img src="${SP.iconURL(id)}" alt="" style="--i:${i}">`).join('');
+    if (window.UIKit) UIKit.stagger(el.querySelectorAll('img'), { y: 24, each: .05, scale: .6 });
+    renderSlots();
   }
   function renderChoices() {
-    $('petPick').innerHTML = Object.keys(PF.PETS).map(k => `<button class="${k === setup.petKind ? 'sel' : ''}" data-pet="${k}">${PF.PETS[k].emoji} ${PF.PETS[k].name}</button>`).join('');
-    $('dayPick').innerHTML = Object.keys(C.dayLengths).map(k => `<button class="${k === setup.dayLen ? 'sel' : ''}" data-day="${k}">${C.dayLengths[k].label}</button>`).join('');
+    $('petPick').innerHTML = Object.keys(PF.PETS).map(k => `<button aria-pressed="${k === setup.petKind}" data-pet="${k}">${PF.PETS[k].emoji} ${PF.PETS[k].name}</button>`).join('');
+    $('dayPick').innerHTML = Object.keys(C.dayLengths).map(k => `<button aria-pressed="${k === setup.dayLen}" data-day="${k}">${C.dayLengths[k].label}</button>`).join('');
+    qualityPickers();
     document.querySelector('.hero-pet').textContent = PF.PETS[setup.petKind].emoji;
   }
   function initSetup() {
@@ -87,6 +101,28 @@
       onStart: startGame,
     });
     FX.mountMuteButton();
+    if (PF.W3 && PF.W3.whenReady) PF.W3.whenReady.then(heroCrops); else window.addEventListener('pf-w3-ready', heroCrops, { once: true });
+    if (window.UIKit) UIKit.stagger(document.querySelectorAll('#setup .pf-step, #setup .how'), { y: 26, each: .08, delay: .1 });
+  }
+  // Graphics: Auto / High / Medium / Low (the 3D world, saved on this computer)
+  function qualityPickers() {
+    const W3 = PF.W3, cur = W3 && W3.quality ? W3.quality().pref : (localStorage.getItem('puddlewickFarm.quality.v1') || 'auto');
+    const vals = [['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']];
+    ['qualityPick', 'pauseQuality'].forEach(id => {
+      const el = $(id); if (!el) return;
+      el.className = 'uk-seg';
+      el.innerHTML = vals.map(([v, l]) => `<button aria-pressed="${v === cur}" data-q="${v}">${l}</button>`).join('');
+      if (!el.dataset.bound) {
+        el.dataset.bound = 1;
+        el.addEventListener('click', e => {
+          const b = e.target.closest('[data-q]'); if (!b) return;
+          if (PF.W3 && PF.W3.setQuality) PF.W3.setQuality(b.dataset.q); else try { localStorage.setItem('puddlewickFarm.quality.v1', b.dataset.q); } catch (err) { /* ignore */ }
+          FX.play('click'); qualityPickers();
+        });
+      }
+    });
+    const note = $('qualityNote');
+    if (note && W3 && W3.quality) { const q = W3.quality(); note.textContent = W3.active && W3.active() ? `Now: ${q.level} · ${q.fps} fps` : '3D is off (no WebGL): showing the classic farm'; }
   }
 
   // ================================================================== START
@@ -400,8 +436,8 @@
     if (!lp.mouse || performance.now() - mouse.t > 4000) return null;
     const vp = lp.vp;
     if (mouse.x < vp.x || mouse.y < vp.y || mouse.x > vp.x + vp.w || mouse.y > vp.y + vp.h || !vp.cam.init) return null;
-    const wx = vp.cam.x + (mouse.x - (vp.x + vp.w / 2)) / vp.k, wy = vp.cam.y + (mouse.y - (vp.y + vp.h / 2)) / vp.k;
-    const tx = Math.floor(wx), ty = Math.floor(wy);
+    const w = R.pickWorld(vp, mouse.x, mouse.y); if (!w) return null;
+    const tx = Math.floor(w.x), ty = Math.floor(w.y);
     if (Math.hypot(f.x - (tx + .5), f.y - (ty + .5)) > C.reach + .45) return null;
     if (tx === Math.floor(f.x) && ty === Math.floor(f.y)) return null;
     return [tx, ty];
@@ -412,7 +448,8 @@
     const vp = lp.vp;
     if (mouse.x < vp.x || mouse.y < vp.y || mouse.x > vp.x + vp.w || mouse.y > vp.y + vp.h || !vp.cam.init) return null;
     const r = vp.mmRect; if (r && mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h) return null;
-    return { x: Math.floor(vp.cam.x + (mouse.x - (vp.x + vp.w / 2)) / vp.k), y: Math.floor(vp.cam.y + (mouse.y - (vp.y + vp.h / 2)) / vp.k) };
+    const w = R.pickWorld(vp, mouse.x, mouse.y);
+    return w ? { x: Math.floor(w.x), y: Math.floor(w.y) } : null;
   }
   function toggleMap(lp) { lp.bigMap = !lp.bigMap; FX.play(lp.bigMap ? 'pop' : 'click'); }
   // first-time help: show "press E to ..." until this computer has used tools a few times
@@ -569,8 +606,9 @@
   function syncPauseOverlay() {
     const show = !!(E.S && E.paused && !E.summary);
     const el = $('pause');
-    if (el.hidden === !show) return;
-    el.hidden = !show;
+    if (el.hidden === !show) { if (show) qualityPickers(); return; }
+    if (show && window.UIKit) UIKit.openModal(el); else el.hidden = !show;
+    if (show) qualityPickers();
     $('pauseMsg').textContent = '';
     const auth = E.isAuth();
     $('saveBtn').hidden = !auth; $('exportBtn').hidden = !auth;
@@ -633,14 +671,16 @@
     if (st && st.id === 'toolbelt') {
       const u = lp.use;
       R.hand[f.id] = u && PF.TOOLS[u.tool] ? SP.tool(u.tool, f.tools[u.tool] || 0, 48) : SP.icon('toolbelt', 48);
-    } else delete R.hand[f.id];
+      R.handTool[f.id] = u && PF.TOOLS[u.tool] ? u.tool : null;
+    } else { delete R.hand[f.id]; delete R.handTool[f.id]; }
   }
 
   function draw(now, dt) {
     const { W, H } = R.size();
     if (PF.MM) PF.MM.tick(now);
     document.body.classList.toggle('bigmap', locals.some(l => l.bigMap && !l.menu));
-    R.clearRect(0, 0, W, H, '#1c2a3a');
+    if (R.use3D()) { PF.W3.beginFrame(now, locals.length); R.clearAll(); }
+    else R.clearRect(0, 0, W, H, '#1c2a3a');
     locals.forEach(lp => {
       const f = E.farmerById(lp.fid); if (!f) return;
       const A = E.area(f.area);
@@ -657,7 +697,7 @@
       UI.updateViewport(lp);
       lp.el.classList.toggle('sleeping', !!(lp.sleeping || f.sleeping));
     });
-    if (infoRect) R.clearRect(infoRect.x, infoRect.y, infoRect.w, infoRect.h, '#fff8e8');
+    if (infoRect) R.clearRect(infoRect.x, infoRect.y, infoRect.w, infoRect.h, '#241a13');
   }
   // energy & menus: keep host time paused only while every farmer is busy (handled in E.update)
 
