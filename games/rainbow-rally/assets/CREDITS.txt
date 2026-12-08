@@ -4,7 +4,9 @@ Rainbow Rally 3D models
 All models are by Kenney (www.kenney.nl), CC0 1.0 Universal (public domain), see License.txt.
 Downloaded from Kenney's uploads on OpenGameArt.org:
 
-  karts.glb    Toy Car Kit (vehicles)
+  karts.glb    Toy Car Kit (racer, kart, monster, bubble, vintage, coupe, buggy, truck) and
+               Car Kit 3.1 (formula = race, future = race-future, superkart = kart-oobi without its driver,
+               sports = sedan-sports)
   props.glb    Toy Car Kit (item box, banana, coin, finish gate, gate, smoke), Car Kit (cone), Racing Kit (tents)
   scenery.glb  Nature Kit 2.1 (palms, rocks, plants, trees), Food Kit (sweets), Holiday Kit (snowy things,
                candy canes, gingerbread), Space Kit 1.0 (rocks, craters, dishes, space ships, robot, portal)

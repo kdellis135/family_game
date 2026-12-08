@@ -104,7 +104,8 @@ function drawMapBg(tr, w, h, dpr) {
 }
 
 // ------------------------------------------------------------------ events from the race
-export function float(id, text, color) {
+// own: only shown in that player's own view (e.g. the name of a camera they switched to)
+export function float(id, text, color, own) {
   // a row of coins becomes one counter ("+3 coins") instead of a tower of "+1 coin"
   const m = /^\+(\d+) coins?$/.exec(text);
   if (m) {
@@ -112,7 +113,8 @@ export function float(id, text, color) {
     if (f) { f.coins += +m[1]; f.text = `+${f.coins} coins`; f.t = Math.min(f.t, .15); return; }
     floats.push({ id, text, color, t: 0, life: 1.6, coins: +m[1] }); return;
   }
-  floats.push({ id, text, color, t: 0, life: 1.8 });
+  if (own) for (let i = floats.length - 1; i >= 0; i--) if (floats[i].id === id && floats[i].own) floats.splice(i, 1);   // only the newest view name
+  floats.push({ id, text, color, t: 0, life: own ? 1.3 : 1.8, own: !!own });
 }
 export function itemGot(id, item) { itemState[id] = { item, t: 0 }; }
 
@@ -122,7 +124,8 @@ const keyHint = (lp, c) => {
   const kb = arr => arr.map(x => `<span class="uk-kbd">${esc(x)}</span>`).join('');
   return `<span class="grp">${kb(k('left'))}${kb(k('right'))}<em>steer</em></span>` +
     (c.autoGas ? `<span class="grp">${kb(k('down'))}<em>brake</em></span>` : `<span class="grp">${kb(k('up'))}<em>gas</em></span><span class="grp">${kb(k('down'))}<em>brake</em></span>`) +
-    (L.some(l => l.mouse) ? '<span class="grp"><em>or 🖱️</em></span>' : '');
+    (L.some(l => l.mouse) ? '<span class="grp"><em>or 🖱️</em></span>' : '') +
+    (L.some(l => l.show.cam) ? `<span class="grp">${kb(k('cam'))}<em>view</em></span><span class="grp">${kb(k('back'))}<em>look back</em></span>` : '');
 };
 const setText = (h, key, el, v) => { if (h.last[key] !== v) { h.last[key] = v; el.textContent = v; } };
 const setHtml = (h, key, el, v) => { if (h.last[key] !== v) { h.last[key] = v; el.innerHTML = v; } };
@@ -222,7 +225,7 @@ function drawTags(h, vi, v, R, project) {
   const placedF = placed.slice();   // floats also keep clear of the name tags
   for (let fi = floats.length - 1; fi >= 0; fi--) {
     const f = floats[fi];
-    const c = R.cars.find(x => x.id === f.id); if (!c) continue;
+    const c = R.cars.find(x => x.id === f.id); if (!c || (f.own && c !== h.car)) continue;
     const p = project(vi, v, c.x, c.y, 34);
     if (!p || p.dist > 1300) continue;
     const el = getFl(nf++);

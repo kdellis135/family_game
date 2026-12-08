@@ -60,7 +60,7 @@ body.racing .rr-bg { display: none; }
 .g-dots { display: flex; gap: 4px; }
 .g-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.3); }
 .g-dots i.on { background: #fff; width: 16px; border-radius: 4px; }
-.g-rides { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.g-rides { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 6px; }
 .ride {
   border: 1px solid var(--uk-line); background: rgba(0,0,0,.2); border-radius: 10px; padding: 0; cursor: pointer; aspect-ratio: 132 / 84;
   transition: transform .15s var(--uk-ease), border-color .15s, background .15s; overflow: hidden;
@@ -288,3 +288,19 @@ body.racing .fx-mute { display: none; }
 .rally .uk-count { inset: 0 0 auto 0; height: 48vh; }
 .rally .uk-count .num { font-size: clamp(4rem, 12vw, 9.5rem); }
 .rally .uk-count .ring { width: 30vmin; height: 30vmin; }
+
+/* garage styles + camera */
+.g-style { display: flex; flex-direction: column; gap: 6px; padding: 9px 8px 8px 10px; border-radius: 12px; background: rgba(0,0,0,.18); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+.g-opt { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.g-lbl { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; font: 700 .66rem var(--uk-font); letter-spacing: .07em; text-transform: uppercase; color: var(--uk-text-3); }
+.g-lbl b { font: 700 .82rem var(--uk-font); letter-spacing: 0; text-transform: none; color: var(--uk-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-chips { flex: 0 0 auto; display: flex; justify-content: flex-end; gap: 3px; }
+.g-chip {
+  width: 1.75rem; height: 1.75rem; display: grid; place-items: center; padding: 0; border-radius: 50%; cursor: pointer;
+  font: .92rem/1 var(--uk-font); background: rgba(255,255,255,.07); border: 1px solid var(--uk-line);
+  transition: background .15s, border-color .15s, transform .15s var(--uk-ease);
+}
+.g-chip:hover { transform: translateY(-2px) scale(1.06); border-color: var(--uk-line-2); }
+.g-chip[aria-pressed="true"] { border-color: transparent; background: color-mix(in srgb, var(--pc) 45%, rgba(0,0,0,.25)); box-shadow: 0 0 0 2px var(--pc), 0 4px 12px color-mix(in srgb, var(--pc) 35%, transparent); }
+.g-camkeys { font-size: .74rem; color: var(--uk-text-3); line-height: 1.6; }
+.g-camkeys .uk-kbd { font-size: .7rem; }

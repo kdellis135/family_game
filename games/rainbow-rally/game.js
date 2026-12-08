@@ -70,6 +70,7 @@ import * as Hud from './hud.js';
     try { const p = JSON.parse(localStorage.getItem(PREF_KEY)); if (p && p.settings) return p; } catch (e) { /* ignore */ }
     return { settings: { track: D.tracks[0].id, laps: 3, bots: 0 }, riders: {} };
   })();
+  if (!prefs.looks) prefs.looks = {};
   if (!D.tracks.some(t => t.id === prefs.settings.track)) prefs.settings.track = D.tracks[0].id;
   const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) { /* ignore */ } };
   function riderPref(slot) {
@@ -78,6 +79,15 @@ import * as Hud from './hud.js';
     if (typeof r.autoGas !== 'boolean') r.autoGas = true;
     return r;
   }
+  // garage style + camera, saved per player name (so it follows the player, not the seat)
+  function lookPref(name) {
+    const key = String(name || 'player').trim().toLowerCase();
+    const l = prefs.looks[key] || (prefs.looks[key] = {});
+    Object.assign(l, World.cleanLook(l));
+    if (!D.tuning.view.cameras[l.cam]) l.cam = 'chase';
+    return l;
+  }
+  const lookOnly = l => World.cleanLook(l);
   // roster slot index (0..3) of the n-th active player on this computer
   function activeSlots() { return Family.loadPlayers().map((p, i) => p.active ? i : -1).filter(i => i >= 0); }
   const vehicleById = id => D.vehicles.find(v => v.id === id) || D.vehicles[0];
@@ -119,7 +129,7 @@ import * as Hud from './hud.js';
     const def = D.tracks.find(t => t.id === cfg.track) || D.tracks[0];
     const tr = buildTrack(def);
     R = {
-      cfg, def, track: tr, laps: cfg.laps, phase: 'countdown', cd: 3.6, t: 0, paused: false,
+      cfg, def, track: tr, laps: cfg.laps, phase: 'countdown', cd: 3.6, t: 0, paused: false, client: role() === 'client',
       cars: cfg.cars.map((m, k) => makeCar(m, k, tr)), bananas: [], finishCount: 0, firstFinishT: null, endT: null,
       evq: [], snaps: [], lastCdShown: null, results: null,
     };
@@ -134,7 +144,7 @@ import * as Hud from './hud.js';
     const humans = session.players.map(p => {
       const pr = hostPrefs[p.id] || {};
       return { id: p.id, name: p.name, avatar: p.avatar, color: p.color, device: p.device, human: true,
-        vehicle: pr.vehicle || D.vehicles[0].id, autoGas: pr.autoGas !== false };
+        vehicle: pr.vehicle || D.vehicles[0].id, autoGas: pr.autoGas !== false, look: lookOnly(pr.look) };
     });
     const botCount = clamp(s.bots | 0, 0, Math.max(0, 6 - humans.length));
     const botLooks = [['🤖', '#8c97b0', 'Robo'], ['👾', '#15c3c3', 'Beep'], ['🦾', '#ff8a3d', 'Bolt']];
@@ -160,7 +170,7 @@ import * as Hud from './hud.js';
   function sendMyPrefs() {
     if (!window.Net || !session) return;
     const p = {};
-    localPlayers.forEach(lp => { p[lp.id] = { vehicle: lp.vehicle, autoGas: lp.autoGas }; });
+    localPlayers.forEach(lp => { p[lp.id] = { vehicle: lp.vehicle, autoGas: lp.autoGas, look: lp.look }; });
     Net.send({ t: 'prefs', prefs: p });
   }
 
@@ -649,9 +659,9 @@ import * as Hud from './hud.js';
           if (!p || (p.device !== from && from !== myId())) continue;
           hostPrefs[id] = msg.prefs[id];
           const c = carById(id);
-          if (c) { c.vehicle = msg.prefs[id].vehicle; c.autoGas = msg.prefs[id].autoGas !== false; changed = true; }
+          if (c) { c.vehicle = msg.prefs[id].vehicle; c.autoGas = msg.prefs[id].autoGas !== false; c.look = lookOnly(msg.prefs[id].look); changed = true; }
         }
-        if (changed && role() === 'host') Net.broadcast({ t: 'meta', cars: R.cars.map(c => ({ vehicle: c.vehicle, autoGas: c.autoGas })) });
+        if (changed && role() === 'host') Net.broadcast({ t: 'meta', cars: R.cars.map(c => ({ vehicle: c.vehicle, autoGas: c.autoGas, look: c.look })) });
       } else if (msg.t === 'pause' && R && R.phase !== 'done') {
         setPaused(msg.on);
       } else if (msg.t === 'end' && R) finishRace();
@@ -665,19 +675,21 @@ import * as Hud from './hud.js';
   // =================================================================== LOCAL INPUT
   const keys = new Set();
   let mouseL = false, mouseR = false;
-  let localPlayers = [];    // [{id, layouts:[idx], pad, vehicle, autoGas, lastSent}]
+  let localPlayers = [];    // [{id, layouts:[idx], pad, vehicle, autoGas, look, cam, back, lastSent}]
 
   function setupLocalControls() {
     const mine = R.cars.filter(c => c.human && isMine(c));
     const slots = activeSlots();
+    tapped.clear();
     localPlayers = mine.map((c, i) => {
-      const pr = riderPref(slots[i] != null ? slots[i] : i);
+      const pr = riderPref(slots[i] != null ? slots[i] : i), lk = lookPref(c.name);
       return {
-        id: c.id, pad: i, vehicle: pr.vehicle, autoGas: pr.autoGas, last: '', lastT: 0,
+        id: c.id, name: c.name, pad: i, vehicle: pr.vehicle, autoGas: pr.autoGas, look: lookOnly(lk), cam: lk.cam, back: false, camHeld: true, last: '', lastT: 0,
         layouts: mine.length === 1 ? [0, 1] : [i % D.controls.length],
       };
     });
-    if (isAuth()) localPlayers.forEach(lp => { const c = carById(lp.id); c.vehicle = lp.vehicle; c.autoGas = lp.autoGas; hostPrefs[lp.id] = { vehicle: lp.vehicle, autoGas: lp.autoGas }; });
+    if (isAuth()) localPlayers.forEach(lp => { const c = carById(lp.id); c.vehicle = lp.vehicle; c.autoGas = lp.autoGas; c.look = lp.look; hostPrefs[lp.id] = { vehicle: lp.vehicle, autoGas: lp.autoGas, look: lp.look }; });
+    else localPlayers.forEach(lp => { const c = carById(lp.id); if (c) { c.vehicle = lp.vehicle; c.look = lp.look; } });   // shows right away, the host confirms
   }
 
   function readInput(lp) {
@@ -693,37 +705,68 @@ import * as Hud from './hud.js';
       k.l = k.l || b(14); k.r = k.r || b(15);
       k.u = k.u || b(0) || b(7) || b(12); k.d = k.d || b(1) || b(6) || b(13);
       if (b(9) && !lp.startHeld) togglePause(); lp.startHeld = b(9);
+      k.cam = b(3); k.back = b(2) || b(4);
     }
     return k;
   }
 
+  // camera keys are local only: each computer picks its own views
+  const CAM_ORDER = D.tuning.view.cameraOrder.filter(m => D.tuning.view.cameras[m]);
+  let mouseM = false;
+  function cameraInput(lp, k) {
+    const any = name => lp.layouts.some(li => (D.controls[li][name] || []).some(code => keys.has(code)));
+    // keyboard: every key press since the last frame counts once (also quick taps); gamepad / mouse: on press
+    const tap = lp.layouts.some(li => (D.controls[li].cam || []).some(code => tapped.has(code)));
+    const camDown = !!k.cam || (mouseM && lp.layouts.some(li => D.controls[li].mouse));
+    lp.back = any('back') || !!k.back;
+    if ((tap || (camDown && !lp.camHeld)) && R && !R.paused) {
+      lp.cam = CAM_ORDER[(CAM_ORDER.indexOf(lp.cam) + 1) % CAM_ORDER.length] || 'chase';
+      lookPref(lp.name).cam = lp.cam; savePrefs();
+      const cm = D.tuning.view.cameras[lp.cam];
+      Hud.float(lp.id, `${cm.emoji || '🎥'} ${cm.name}`, '#9fe0ff', true); FX.play('click');
+    }
+    lp.camHeld = camDown;
+    // the steering wheel in your cockpit follows your own keys straight away
+    const c = carById(lp.id);
+    if (c && c.robot) { c.inSteer = null; c.inBrake = false; }   // a robot drives for you: its wheel turns by itself
+    else if (c) {
+      const tgt = k.s || ((k.r ? 1 : 0) - (k.l ? 1 : 0));
+      c.inSteer = lerp(c.inSteer || 0, tgt, .25);
+      c.inBrake = !!k.d;
+    }
+    delete k.cam; delete k.back;
+  }
+
+  const tapped = new Set();
   function pollInputs() {
     const now = performance.now();
     localPlayers.forEach(lp => {
       const k = readInput(lp);
+      cameraInput(lp, k);
       if (isAuth()) { inputs[lp.id] = k; return; }
       const sig = JSON.stringify(k);
       if (sig !== lp.last || now - lp.lastT > 150) {
         if (now - lp.lastT > 25 || sig !== lp.last) { Net.send({ t: 'input', id: lp.id, k }); lp.last = sig; lp.lastT = now; }
       }
     });
+    tapped.clear();
   }
 
-  const GAME_KEYS = new Set(D.controls.flatMap(c => [...c.up, ...c.down, ...c.left, ...c.right]));
+  const GAME_KEYS = new Set(D.controls.flatMap(c => [...c.up, ...c.down, ...c.left, ...c.right, ...(c.cam || []), ...(c.back || [])]));
   document.addEventListener('keydown', e => {
     if (/input|textarea|select/i.test(e.target.tagName)) return;
     if (e.code === 'Escape' && !$('game').hidden) { togglePause(); e.preventDefault(); return; }
     if (!$('game').hidden && (GAME_KEYS.has(e.code) || e.code === 'Space')) e.preventDefault();
-    keys.add(e.code);
+    keys.add(e.code); if (!e.repeat) tapped.add(e.code);
   });
   document.addEventListener('keyup', e => keys.delete(e.code));
-  window.addEventListener('blur', () => { keys.clear(); mouseL = mouseR = false; });
+  window.addEventListener('blur', () => { keys.clear(); mouseL = mouseR = mouseM = false; });
   const gameEl = () => $('game');
   document.addEventListener('mousedown', e => {
     if ($('game').hidden || e.target.closest('button, a, .uk-modal, .rr-results')) return;
-    if (e.button === 0) mouseL = true; if (e.button === 2) mouseR = true;
+    if (e.button === 0) mouseL = true; if (e.button === 2) mouseR = true; if (e.button === 1) { mouseM = true; e.preventDefault(); }
   });
-  document.addEventListener('mouseup', e => { if (e.button === 0) mouseL = false; if (e.button === 2) mouseR = false; });
+  document.addEventListener('mouseup', e => { if (e.button === 0) mouseL = false; if (e.button === 2) mouseR = false; if (e.button === 1) mouseM = false; });
   document.addEventListener('contextmenu', e => { if (!gameEl().hidden) e.preventDefault(); });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && R && role() === 'local' && R.phase !== 'done' && !R.paused && !$('game').hidden) setPaused(true);
@@ -763,7 +806,10 @@ import * as Hud from './hud.js';
     else if (n === 2 && W >= H) rects = [[0, 0, hw, H], [hw, 0, W - hw, H]];
     else if (n === 2) rects = [[0, 0, W, hh], [0, hh, W, H - hh]];
     else rects = [[0, 0, hw, hh], [hw, 0, W - hw, hh], [0, hh, hw, H - hh], [hw, hh, W - hw, H - hh]];
-    views = cars.map((c, i) => ({ car: c, x: rects[i][0], y: rects[i][1], w: rects[i][2], h: rects[i][3] }));
+    views = cars.map((c, i) => {
+      const lp = localPlayers.find(l => l.id === c.id);
+      return { car: c, x: rects[i][0], y: rects[i][1], w: rects[i][2], h: rects[i][3], cam: lp ? lp.cam : 'chase', back: !!(lp && lp.back) };
+    });
     blankRect = n === 3 ? { x: hw, y: hh, w: W - hw, h: H - hh } : null;
   }
 
@@ -928,6 +974,11 @@ import * as Hud from './hud.js';
     if (!thumbs[k] && World.isReady()) thumbs[k] = World.kartPicture(v, color, 132, 84);
     return thumbs[k] || '';
   }
+  function styleRow(k, label, list, cur) {
+    const sel = list.find(o => o.id === cur) || list[0];
+    return `<div class="g-opt"><span class="g-lbl">${label}<b>${esc(sel.name)}</b></span><div class="g-chips">${list.map(o =>
+      `<button type="button" class="g-chip" data-k="${k}" data-v="${o.id}" data-name="${esc(o.name)}" aria-pressed="${o.id === cur}" title="${esc(o.name)}" aria-label="${label}: ${esc(o.name)}">${o.emoji || esc(o.name[0])}</button>`).join('')}</div></div>`;
+  }
   function keypadHtml(L, autoGas) {
     return `<div class="keypad"><span></span><span class="uk-kbd ${autoGas ? 'dim' : ''}">${esc(L.show.up)}</span><span></span><span class="uk-kbd">${esc(L.show.left)}</span><span class="uk-kbd dim">${esc(L.show.down)}</span><span class="uk-kbd">${esc(L.show.right)}</span></div>`;
   }
@@ -937,7 +988,7 @@ import * as Hud from './hud.js';
     const slots = activeSlots();
     box.innerHTML = ''; previews.length = 0;
     slots.forEach((slot, i) => {
-      const p = players[slot], pr = riderPref(slot);
+      const p = players[slot], pr = riderPref(slot), lk = lookPref(p.name);
       const layouts = slots.length === 1 ? [0, 1] : [i % D.controls.length];
       const veh = vehicleById(pr.vehicle);
       const card = document.createElement('div');
@@ -953,6 +1004,15 @@ import * as Hud from './hud.js';
         <div class="g-controls">
           <div class="g-keys">${layouts.map(li => keypadHtml(D.controls[li], pr.autoGas)).join('<span class="or">or</span>')}${layouts.some(li => D.controls[li].mouse) ? '<span class="or">or 🖱️ clicks</span>' : ''}</div>
           <button class="uk-toggle g-gas" aria-pressed="${pr.autoGas}"><span class="knob"></span><span>Auto-gas<small>${pr.autoGas ? 'just steer!' : `hold ${esc(D.controls[layouts[0]].show.up)} to go`}</small></span></button>
+        </div>
+        <div class="g-style">
+          ${styleRow('finish', 'Paint', D.looks.finish, lk.finish)}
+          ${styleRow('stripe', 'Stripes', D.looks.stripe, lk.stripe)}
+          ${styleRow('spoiler', 'Spoiler', D.looks.spoiler, lk.spoiler)}
+          ${styleRow('wheels', 'Wheels', D.looks.wheels, lk.wheels)}
+          ${styleRow('cam', 'Camera', CAM_ORDER.map(id => ({ id, ...D.tuning.view.cameras[id] })), lk.cam)}
+          <div class="g-camkeys">${layouts.map(li => `<span class="uk-kbd">${esc(D.controls[li].show.cam)}</span>`).join('')} switch view
+            · hold ${layouts.map(li => `<span class="uk-kbd">${esc(D.controls[li].show.back)}</span>`).join('')} to look back${layouts.some(li => D.controls[li].mouse) ? ' · 🖱️ middle button' : ''} · 🎮 Y / X</div>
         </div>`;
       const pick = id => { pr.vehicle = id; savePrefs(); FX.play('pop'); renderGarage(); };
       const idx = D.vehicles.findIndex(v => v.id === veh.id);
@@ -960,8 +1020,14 @@ import * as Hud from './hud.js';
       card.querySelector('.next').onclick = () => pick(D.vehicles[(idx + 1) % D.vehicles.length].id);
       card.querySelectorAll('.ride').forEach(b => b.onclick = () => pick(b.dataset.v));
       card.querySelector('.g-gas').onclick = () => { pr.autoGas = !pr.autoGas; savePrefs(); FX.play('click'); renderGarage(); };
+      card.querySelectorAll('.g-chip').forEach(b => b.onclick = () => {
+        lk[b.dataset.k] = b.dataset.v; savePrefs(); FX.play('pop');
+        b.parentNode.querySelectorAll('.g-chip').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        b.closest('.g-opt').querySelector('.g-lbl b').textContent = b.dataset.name;
+        const pv = previews.find(x => x.canvas === card.querySelector('.g-preview')); if (pv) pv.look = lookOnly(lk);
+      });
       box.appendChild(card);
-      previews.push({ canvas: card.querySelector('.g-preview'), vehicle: veh.id, color: p.color, phase: i * 1.3 });
+      previews.push({ canvas: card.querySelector('.g-preview'), vehicle: veh.id, color: p.color, look: lookOnly(lk), avatar: p.avatar, number: i + 1, phase: i * 1.3 });
     });
     if (!slots.length) box.innerHTML = '<p class="hint">Pick who is playing above.</p>';
     updateDock();

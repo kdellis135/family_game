@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clamp, lerp, TAU, wrapAng, rng, hashStr, buildTrack, sampleAt, locate } from './track.js';
+import * as K from './kart3d.js';
 
 const D = window.RACE_DATA, T = D.tuning, V = T.view;
 const ASSET_DIR = 'assets/models/';
@@ -18,10 +19,11 @@ const col = hex => new THREE.Color(hex);
 
 // ------------------------------------------------------------------ quality
 // The renderer picks a level, and on 'auto' steps down when the frame rate drops.
+// paint: kart paint shader (physical = clear-coat, standard, phong = cheapest), env: reflection map size, glow: underglow
 const QUALITY = {
-  high:   { pixels: 2.6e6, maxPR: 2,    shadows: 2048, detail: 1,   particles: 1,   aniso: 8 },
-  medium: { pixels: 1.6e6, maxPR: 1.25, shadows: 1024, detail: .6,  particles: .7,  aniso: 4 },
-  low:    { pixels: .85e6, maxPR: 1,    shadows: 0,    detail: .25, particles: .45, aniso: 2 },
+  high:   { pixels: 2.6e6, maxPR: 2,    shadows: 2048, detail: 1,   particles: 1,   aniso: 8, paint: 'physical', env: 128, glow: 1 },
+  medium: { pixels: 1.6e6, maxPR: 1.25, shadows: 1024, detail: .6,  particles: .7,  aniso: 4, paint: 'standard', env: 64,  glow: .8 },
+  low:    { pixels: .85e6, maxPR: 1,    shadows: 0,    detail: .25, particles: .45, aniso: 2, paint: 'phong',    env: 0,   glow: 0 },
 };
 const LEVELS = ['low', 'medium', 'high'];
 const QKEY = 'rainbowRally.quality.v1';
@@ -72,7 +74,19 @@ function applyQuality() {
   if (race && race.sun) { race.sun.shadow.mapSize.set(q.shadows || 512, q.shadows || 512); if (race.sun.shadow.map) { race.sun.shadow.map.dispose(); race.sun.shadow.map = null; } }
   renderer.shadowMap.needsUpdate = true;
   if (race) race.detail.forEach(m => { m.count = Math.round(m.userData.full * q.detail); });
+  // fancier karts follow the level: new paint shader + reflection map, rebuilt on the next frame
+  if (assets && paintLevel !== q.paint + q.env) {
+    paintLevel = q.paint + q.env;
+    K.resetMaterials();
+    if (race) {
+      race.karts.forEach(k => { race.scene.remove(k.root); k.dispose(); }); race.karts.clear();
+      if (race.env) race.env.dispose(); race.env = K.makeEnv(race.R.def.colors);
+      race.rigs.forEach(r => r.dispose()); race.rigs.clear();
+    }
+    if (show) { show.karts.forEach(k => k.dispose()); show.karts.clear(); if (show.env) show.env.dispose(); show.env = K.makeEnv(SHOW_COLORS); }
+  }
 }
+let paintLevel = '';
 function resize() {
   if (!renderer) return;
   W = Math.max(1, innerWidth); H = Math.max(1, innerHeight);
@@ -159,64 +173,20 @@ async function loadAssets() {
   const matVC = new THREE.MeshLambertMaterial({ vertexColors: true });
   assets = { karts, props, scenery, matVC };
   sharedTextures();
+  K.setup({ renderer, assets, Q, textures: TEX });
+  paintLevel = Q().paint + Q().env;
   return assets;
 }
 const geomOf = (lib, name) => { const n = assets[lib][name]; return n ? n.geometry : null; };
 
-// kart body with the paint repainted in the player's colour
-const paintCache = new Map();
-function paintedBody(model, color) {
-  const key = model + '|' + color;
-  if (paintCache.has(key)) return paintCache.get(key);
-  const src = (assets.karts[model] || assets.karts.racer).geometry;
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', src.attributes.position); g.setAttribute('normal', src.attributes.normal); g.setIndex(src.index);
-  const p = src.attributes._paint, c = src.attributes.color, n = c.count, arr = new Float32Array(n * 3);
-  const pc = col(/^#[0-9a-f]{6}$/i.test(color) ? color : '#8c97b0');
-  for (let i = 0; i < n; i++) {
-    const s = p ? p.getX(i) : 0;
-    if (s > 0) { arr[i * 3] = Math.min(1, pc.r * s); arr[i * 3 + 1] = Math.min(1, pc.g * s); arr[i * 3 + 2] = Math.min(1, pc.b * s); }
-    else {
-      // dark trim (wings, bumpers, seats) gets a hint of the player's colour so karts read from behind too
-      const r = c.getX(i), gg = c.getY(i), b = c.getZ(i), mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
-      const k = (mx < .4 && mx - mn < mx * .5) ? .5 : 0, tl = Math.max(.12, mx * 1.3);
-      arr[i * 3] = lerp(r, pc.r * tl, k); arr[i * 3 + 1] = lerp(gg, pc.g * tl, k); arr[i * 3 + 2] = lerp(b, pc.b * tl, k);
-    }
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  g.computeBoundingSphere();
-  paintCache.set(key, g);
-  return g;
-}
-const vehicleModel = id => { const v = D.vehicles.find(x => x.id === id) || D.vehicles[0]; return assets.karts[v.model] ? v.model : 'racer'; };
+const vehicleOf = id => D.vehicles.find(x => x.id === id) || D.vehicles[0];
 
-// a kart object: body + 4 wheels, roll/pitch pivot, blob shadow, bubble shield and boost flame
+// see-through materials for ghost karts (after a catch-up jump) and karts that block your view
 const kartMats = {};
 function kartMaterial(ghost) {
-  const k = ghost === 'see' ? 's' : ghost ? 'g' : 'n';
-  if (!kartMats[k]) kartMats[k] = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 55, specular: 0x3a3a3a, transparent: !!ghost, opacity: k === 's' ? .22 : ghost ? .5 : 1, depthWrite: !ghost });
+  const k = ghost === 'see' ? 's' : 'g';
+  if (!kartMats[k]) kartMats[k] = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 55, specular: 0x3a3a3a, transparent: true, opacity: k === 's' ? .22 : .5, depthWrite: false });
   return kartMats[k];
-}
-function makeKart(model, color, o = {}) {
-  const root = new THREE.Group(), pivot = new THREE.Group();
-  root.add(pivot);
-  const body = new THREE.Mesh(paintedBody(model, color), kartMaterial(false));
-  body.castShadow = !!o.castShadow;
-  pivot.add(body);
-  const wheels = [];
-  const srcNode = assets.karts[model] || assets.karts.racer;
-  srcNode.children.forEach(w => {
-    const m = new THREE.Mesh(w.geometry, kartMaterial(false));
-    m.position.copy(w.position); m.rotation.order = 'YZX';
-    m.userData.front = w.position.x > 0; m.userData.r = Math.max(4, (w.geometry.boundingSphere || (w.geometry.computeBoundingSphere(), w.geometry.boundingSphere)).radius * .8);
-    m.castShadow = !!o.castShadow;
-    pivot.add(m); wheels.push(m);
-  });
-  const tx = sharedTextures();
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tx.blob, transparent: true, depthWrite: false, opacity: .9 }));
-  shadow.rotation.x = -Math.PI / 2; shadow.position.y = .9; shadow.scale.set(64, 44, 1); shadow.renderOrder = 1;
-  root.add(shadow);
-  return { root, pivot, body, wheels, shadow, model, color, spin: 0 };
 }
 
 // ------------------------------------------------------------------ track world (static)
@@ -694,12 +664,14 @@ export function buildRace(R) {
   const shieldGeo = new THREE.SphereGeometry(32, 24, 16);
   const shieldMat = new THREE.MeshPhongMaterial({ color: col('#8fd8ff'), emissive: col('#2a7dff'), emissiveIntensity: .35, shininess: 120, specular: 0xffffff, transparent: true, opacity: .32, depthWrite: false });
   const flameGeo = new THREE.ConeGeometry(5, 26, 10); flameGeo.rotateZ(Math.PI / 2); flameGeo.translate(-13, 0, 0);
-  const flameMat = new THREE.MeshBasicMaterial({ color: col('#ffb63d'), transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const flameMat = new THREE.MeshBasicMaterial({ color: col('#ff8a2a'), transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const flameCore = new THREE.MeshBasicMaterial({ color: col('#fff1b8'), transparent: true, opacity: .95, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   const add = makeParticles(900, true), soft = makeParticles(600, false);
   scene.add(add.pts, soft.pts);
 
   race = { scene, R, st, sun, hemi, karts: new Map(), boxes, coinMesh, glows, items, coins, pads, chevron, slipTex, bananas, banRings,
-    shieldGeo, shieldMat, flameGeo, flameMat, add, soft, detail: st.detail, own: [padMat, frameMat, padGlowMat, slipMat, boxMat, coinMat, shieldMat, flameMat, glowGeo, ringGeo, shieldGeo, flameGeo, chevron, slipTex, bananas.material, banRings.material, glows.material], t: 0 };
+    shieldGeo, shieldMat, flameGeo, flameMat, flameCore, add, soft, detail: st.detail, own: [padMat, frameMat, padGlowMat, slipMat, boxMat, coinMat, shieldMat, flameMat, flameCore, glowGeo, ringGeo, shieldGeo, flameGeo, chevron, slipTex, bananas.material, banRings.material, glows.material], t: 0,
+    env: K.makeEnv(C), night: !!def.headlights, rigs: new Map(), cockpit: makeCockpitScene() };
   R.cars.forEach(c => ensureKart(c));
   for (const k in camState) delete camState[k];
   return true;
@@ -717,7 +689,9 @@ function slipTexture(def) {
 function disposeStatic(st) { st.disposables.forEach(d => d.dispose && d.dispose()); }
 export function clearRace() {
   if (!race) return;
-  race.karts.forEach(k => race.scene.remove(k.root));
+  race.karts.forEach(k => { race.scene.remove(k.root); k.dispose(); });
+  race.rigs.forEach(r => r.dispose());
+  if (race.env) race.env.dispose();
   race.own.forEach(o => o.dispose && o.dispose());
   race.add.pts.geometry.dispose(); race.soft.pts.geometry.dispose(); race.add.pts.material.dispose(); race.soft.pts.material.dispose();
   race.scene.remove(race.st.group);
@@ -726,16 +700,21 @@ export function clearRace() {
 
 function ensureKart(c) {
   let k = race.karts.get(c.id);
-  const model = vehicleModel(c.vehicle);
-  if (k && k.model === model && k.color === c.color) return k;
-  if (k) race.scene.remove(k.root);
-  k = makeKart(model, c.color);
+  const veh = vehicleOf(c.vehicle), key = [veh.id, c.color, K.lookKey(c.look), c.avatar, c.k].join('|');
+  if (k && k.key === key) return k;
+  if (k) { race.scene.remove(k.root); k.dispose(); }
+  k = K.makeKart(veh, c.color, c.look, { number: (c.k || 0) + 1, avatar: c.avatar, env: race.env, night: race.night, fog: [V.fogNear, V.fogFar] });
+  k.key = key;
   const shield = new THREE.Mesh(race.shieldGeo, race.shieldMat); shield.position.y = 12; shield.visible = false; k.root.add(shield);
-  const flames = new THREE.Group();
-  [-5, 5].forEach(z => { const f = new THREE.Mesh(race.flameGeo, race.flameMat); f.position.set(-20, 8, z); flames.add(f); });
+  // exhaust flames (only shown while boosting): an orange flame with a hot yellow-white core
+  const flames = new THREE.Group(), I = k.info;
+  [-1, 1].forEach(s => {
+    const f = new THREE.Mesh(race.flameGeo, race.flameMat); f.position.set(I.bb.min.x + 2, Math.max(4.5, I.lampY - 2), s * I.halfW * .32); flames.add(f);
+    const core = new THREE.Mesh(race.flameGeo, race.flameCore); core.position.copy(f.position); core.scale.set(.55, .5, .5); flames.add(core);
+  });
   flames.visible = false; k.pivot.add(flames);
   // tail position for particles = behind the rearmost wheel
-  k.back = Math.min(...k.wheels.map(w => w.position.x)) - 4;
+  k.back = Math.min(I.bb.min.x + 2, ...k.wheels.map(w => w.position.x - 4));
   k.shieldMesh = shield; k.flames = flames;
   race.scene.add(k.root);
   race.karts.set(c.id, k);
@@ -745,37 +724,50 @@ function ensureKart(c) {
 // ------------------------------------------------------------------ per-frame updates
 const _M = new THREE.Matrix4(), _Q = new THREE.Quaternion(), _E = new THREE.Euler(), _S = new THREE.Vector3(), _P = new THREE.Vector3();
 function updateKarts(R, dt, t) {
+  const glowQ = Q().glow;
   for (const c of R.cars) {
     const k = ensureKart(c);
     k.root.position.set(c.x, 0, c.y);
     k.root.rotation.y = -(c.a + (c.spinVis || 0));
     const speed = c.vf || 0;
-    // body roll / pitch / bounce
-    const steer = clamp((c.steer != null ? c.steer : 0), -1, 1);
     k.lastA = k.lastA == null ? c.a : k.lastA;
     const yawRate = dt > 0 ? wrapAng(c.a - k.lastA) / dt : 0; k.lastA = c.a;
+    // body roll in corners, nose up when speeding up and down when braking
     const roll = clamp(-yawRate * Math.abs(speed) / 2600, -.12, .12) * (c.drifting ? 1.6 : 1);
     k.pivot.rotation.x = lerp(k.pivot.rotation.x, roll, 1 - Math.exp(-8 * dt));
-    const accel = dt > 0 ? (speed - (k.lastV || 0)) / dt : 0; k.lastV = speed;
-    k.pivot.rotation.z = lerp(k.pivot.rotation.z, clamp(-accel / 9000, -.05, .05), 1 - Math.exp(-6 * dt));
-    k.pivot.position.y = c.offroad ? Math.abs(Math.sin(t * 22 + c.k)) * 1.6 * clamp(Math.abs(speed) / 300, 0, 1) : 0;
-    // wheels
+    const accel = dt > 0 ? (speed - (k.lastV == null ? speed : k.lastV)) / dt : 0; k.lastV = speed;
+    k.pivot.rotation.z = lerp(k.pivot.rotation.z, clamp(accel / 9000, -.05, .05), 1 - Math.exp(-6 * dt));
+    // springy suspension: bumps (rails, other cars, sudden stops) and boosts squash the kart, then it wobbles back
+    if (dt > 0 && accel < -2400) k.sqV += clamp(-accel / 40000, 0, .5);
+    if (c.boost > 0 && !k.wasBoost) k.sqV -= .25;
+    k.wasBoost = c.boost > 0;
+    if (dt > 0) { k.sqV += (-k.sq * 260 - k.sqV * 13) * dt; k.sq = clamp(k.sq + k.sqV * dt, -.12, .16); }
+    const bob = c.offroad ? Math.abs(Math.sin(t * 22 + c.k)) * 1.6 * clamp(Math.abs(speed) / 300, 0, 1) : Math.sin(t * 9 + c.k) * .25 * clamp(Math.abs(speed) / 400, 0, 1);
+    k.pivot.position.y = bob - k.sq * 6;
+    k.pivot.scale.set(1 + k.sq * .35, 1 - k.sq, 1 + k.sq * .35);
+    // wheels spin with the speed and the front ones turn with the steering
     k.spin += speed * dt / 7;
-    const steerVis = clamp(yawRate * .25, -.45, .45) * Math.sign(speed || 1);
-    k.wheels.forEach(w => { w.rotation.z = -k.spin; w.rotation.y = w.userData.front ? -steerVis : 0; });
-    // effects
+    const steer = c.inSteer != null ? c.inSteer : R.client ? clamp(yawRate * .55, -1, 1) : (c.steer || 0);
+    k.steerVis = lerp(k.steerVis || 0, steer, 1 - Math.exp(-12 * dt));
+    k.wheels.forEach(w => { w.rotation.z = -k.spin; w.rotation.y = w.userData.front ? -k.steerVis * .42 : 0; });
+    // see-through while ghosted
     const ghost = c.ghost > 0 && !c.finished;
-    const mat = kartMaterial(ghost);
-    if (k.body.material !== mat) { k.body.material = mat; k.wheels.forEach(w => w.material = mat); }
+    const want = ghost ? kartMaterial(true) : null;
+    if (k.ghosted !== ghost) { k.ghosted = ghost; k.body.material = want || k.body.userData.mat; k.wheels.forEach(w => w.material = want || w.userData.mat); k.badge.visible = !ghost; }
+    // lights: brake lights glow when slowing down hard or backing up, underglow pulses gently
+    const braking = (accel < -500 && speed > 30) || speed < -5 || (c.inBrake && speed > 5);
+    k.brake = lerp(k.brake, braking ? 1 : 0, 1 - Math.exp(-(braking ? 20 : 6) * dt));
+    const u = k.fxMat.uniforms.uI.value;
+    u.set(k.night ? 1.15 : .55, .3 + k.brake * 1.25, glowQ * (k.night ? 1.25 : .85) * (.85 + .15 * Math.sin(t * 4 + c.k)) * (ghost ? .3 : 1), k.night ? 1.05 : 0);
     const star = c.shield > 0 && c.boost > 0;
     k.shieldMesh.visible = c.shield > 0 && !star;
     if (k.shieldMesh.visible) k.shieldMesh.scale.setScalar(1 + Math.sin(t * 6) * .03);
     k.flames.visible = c.boost > 0;
-    if (k.flames.visible) k.flames.children.forEach((f, i) => f.scale.set(.8 + Math.random() * .6, 1, 1));
+    if (k.flames.visible) k.flames.children.forEach((f, i) => { const s = (i % 2 ? .5 : .8) + Math.random() * .6; f.scale.set(s, i % 2 ? .5 : 1, i % 2 ? .5 : 1); });
     k.shadow.material.opacity = ghost ? .4 : .9;
   }
   // remove karts of cars that are gone
-  race.karts.forEach((k, id) => { if (!R.cars.some(c => c.id === id)) { race.scene.remove(k.root); race.karts.delete(id); } });
+  race.karts.forEach((k, id) => { if (!R.cars.some(c => c.id === id)) { race.scene.remove(k.root); k.dispose(); race.karts.delete(id); } });
 }
 function spawnFromCars(R, dt) {
   if (dt <= 0) return;
@@ -846,33 +838,100 @@ function updatePickups(R, dt, t) {
   race.bananas.instanceMatrix.needsUpdate = race.banRings.instanceMatrix.needsUpdate = true;
 }
 
-// smooth chase cameras: they swing round after the car with a little delay
+// ------------------------------------------------------------------ cameras
+// Every view has its own camera mode (chase, far, cockpit; 'rear' while the look-back key is held).
+// A pose is [eye forward, eye height, look forward, look height, fov] in the car's own frame,
+// so switching views glides smoothly from one pose to the next even at full speed.
+const CAMS = V.cameras;
+function poseOf(mode, veh) {
+  const P = mode === 'rear' ? V.rear : (CAMS[mode] || CAMS.chase);
+  const h = mode === 'cockpit' && veh.eye ? veh.eye : P.height;
+  return [-P.behind, h, P.lookAhead, P.lookHeight + (h - P.height), P.fov];
+}
+const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 function updateCamera(i, v, dt) {
   const c = v.car;
-  let cam = cams[i];
-  if (!cam) cam = cams[i] = new THREE.PerspectiveCamera(60, 1, 4, 16000);
-  let st = camState[c.id];
-  if (!st || Math.hypot(c.x - st.x, c.y - st.y) > 250) st = camState[c.id] = { yaw: c.a, fovK: 0 };
-  else st.yaw = wrapAng(st.yaw + wrapAng(c.a - st.yaw) * (1 - Math.exp(-V.follow * dt)));
+  const cam = cams[i] || (cams[i] = new THREE.PerspectiveCamera(60, 1, 4, 16000));
+  const veh = vehicleOf(c.vehicle);
+  const want = v.back ? 'rear' : CAMS[v.cam] ? v.cam : 'chase';
+  const sk = c.id + ':' + i;
+  let st = camState[sk];
+  if (!st || Math.hypot(c.x - st.x, c.y - st.y) > 250 || st.veh !== veh.id) {
+    st = camState[sk] = { yaw: c.a, fovK: 0, mode: want, prev: want, bt: 1, dur: 1, from: null, cur: poseOf(want, veh), veh: veh.id, ck: want === 'cockpit' ? 1 : 0 };
+  }
+  if (want !== st.mode) {
+    st.from = st.cur.slice(); st.prev = st.mode; st.mode = want; st.bt = 0;
+    st.dur = want === 'rear' || st.prev === 'rear' ? .2 : V.switchTime;
+  }
+  st.bt = Math.min(1, st.bt + dt / st.dur);
+  const e = ease(st.bt), target = poseOf(want, veh);
+  const pose = st.from && st.bt < 1 ? st.from.map((x, j) => lerp(x, target[j], e)) : target;
+  st.cur = pose;
+  // how much "inside the car" this view is right now (0 = outside, 1 = in the driver's seat)
+  st.ck = want === 'cockpit' ? (st.prev === 'cockpit' ? 1 : e) : st.prev === 'cockpit' && st.bt < 1 ? 1 - e : 0;
+  const follow = (CAMS[want] && CAMS[want].follow) || 12;
+  st.yaw = wrapAng(st.yaw + wrapAng(c.a - st.yaw) * (1 - Math.exp(-follow * dt)));
   st.x = c.x; st.y = c.y;
   st.fovK += ((c.boost > 0 ? 1 : 0) - st.fovK) * (1 - Math.exp(-3 * dt));
   const fx = Math.cos(st.yaw), fy = Math.sin(st.yaw);
-  const aspect = v.w / v.h;
-  const baseV = aspect >= 1.25 ? V.fov : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(V.fov * 1.3) / 2) / aspect));
-  cam.fov = Math.min(84, baseV + V.boostFov * st.fovK);
+  const aspect = v.w / v.h, [ef, eh, lf, lh, fov] = pose;
+  const baseV = aspect >= 1.25 ? fov : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov * 1.3) / 2) / aspect));
+  cam.fov = Math.min(88, baseV + V.boostFov * st.fovK * (1 + st.ck * .4));
   cam.aspect = aspect;
-  cam.position.set(c.x - fx * V.behind, V.height, c.y - fy * V.behind);
-  cam.lookAt(c.x + fx * V.lookAhead, V.lookHeight, c.y + fy * V.lookAhead);
+  // in the cockpit the camera rides along with the body: bumps, squash and a little roll
+  const k = race.karts.get(c.id), bob = k ? k.pivot.position.y * st.ck : 0;
+  cam.position.set(c.x + fx * ef, eh + bob, c.y + fy * ef);
+  cam.lookAt(c.x + fx * lf, lh + bob, c.y + fy * lf);
+  if (k && st.ck > 0) cam.rotateZ(-k.pivot.rotation.x * .35 * st.ck);
+  cam.near = st.ck > .5 ? 1.5 : 4;
   cam.updateProjectionMatrix();
   cam.userData.pxScale = renderer.getPixelRatio() * v.h / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2));
+  cam.userData.st = st;
   return cam;
 }
 
+// the cockpit is drawn in camera space on top of the world, so the kart body can never clip the camera
+function makeCockpitScene() {
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xf2f6ff, 0x3a3f60, 2.2));
+  const d = new THREE.DirectionalLight(0xffffff, 1.7); d.position.set(-.4, 1, .5); scene.add(d);
+  return { scene, cam: new THREE.PerspectiveCamera(70, 1, .5, 400) };
+}
+function rigFor(c) {
+  let r = race.rigs.get(c.id);
+  const key = c.color + c.avatar;
+  if (r && r.k === key) return r;
+  if (r) r.dispose();
+  r = K.makeCockpit(c.color, c.avatar, race.env); r.k = key;
+  race.rigs.set(c.id, r);
+  return r;
+}
+function renderCockpit(c, cam, ck, dt, t) {
+  const r = rigFor(c), CS = race.cockpit, k = race.karts.get(c.id);
+  r.group.position.y = -(1 - ck) * 26;
+  const steer = c.inSteer != null ? c.inSteer : (k ? k.steerVis : 0);
+  r.steer = lerp(r.steer || 0, steer, 1 - Math.exp(-14 * dt));
+  r.wheel.rotation.z = -r.steer * 1.15;
+  K.poseArms(r);
+  r.group.rotation.z = k ? -k.pivot.rotation.x * .25 : 0;
+  // the bobble-head buddy wobbles on bumps
+  if (dt > 0) { r.bobV += (-r.bobY * 160 - r.bobV * 5) * dt + (k ? k.sqV * 1.2 : 0); r.bobY = clamp(r.bobY + r.bobV * dt, -1.6, 1.6); }
+  r.bob.position.y = r.bobBase + r.bobY; r.bob.rotation.z = r.bobY * .25 + Math.sin(t * 2.6) * .06;
+  r.shield.visible = c.shield > 0;
+  if (t - r.lastDraw > .08 || t < r.lastDraw) { r.lastDraw = t; K.drawGauge(r, c.vf || 0, c.boost > 0, c.driftT > T.driftBoostAfter, !!c.drifting, T.maxSpeed); }
+  CS.cam.fov = cam.fov; CS.cam.aspect = cam.aspect; CS.cam.updateProjectionMatrix();
+  CS.scene.add(r.group);
+  renderer.clearDepth();
+  renderer.autoClear = false;
+  renderer.render(CS.scene, CS.cam);
+  renderer.autoClear = true;
+  CS.scene.remove(r.group);
+}
+
 // karts sitting between the camera and this view's own kart turn see-through for this view only
-function setKartMat(k, m) { k.body.material = m; k.wheels.forEach(w => w.material = m); }
-function unfade(k) { setKartMat(k, k.body.userData.mat); k.shieldMesh.visible = k.shieldWas; }
 function fadeOccluders(R, own, cam) {
   const out = [], ax = cam.position.x, ay = cam.position.z, dx = own.x - ax, dy = own.y - ay, L2 = dx * dx + dy * dy || 1;
+  const see = kartMaterial('see');
   for (const c of R.cars) {
     if (c === own) continue;
     const k = race.karts.get(c.id); if (!k) continue;
@@ -883,13 +942,19 @@ function fadeOccluders(R, own, cam) {
       const px = ax + dx * t - c.x, py = ay + dy * t - c.y;
       if (px * px + py * py > 34 * 34) continue;
     }
-    k.body.userData.mat = k.body.material; setKartMat(k, kartMaterial('see'));
-    k.shieldWas = k.shieldMesh.visible; k.shieldMesh.visible = false; out.push(k);
+    k.fadePrev = [k.body.material, k.wheels.map(w => w.material), k.shieldMesh.visible, k.badge.visible, k.fx.visible];
+    k.body.material = see; k.wheels.forEach(w => w.material = see);
+    k.shieldMesh.visible = k.badge.visible = k.fx.visible = false;
+    out.push(k);
   }
   return out;
 }
+function unfade(k) {
+  const [b, ws, sh, bd, fx] = k.fadePrev;
+  k.body.material = b; k.wheels.forEach((w, i) => w.material = ws[i]); k.shieldMesh.visible = sh; k.badge.visible = bd; k.fx.visible = fx;
+}
 let lastReal = performance.now();
-// views: [{car, x, y, w, h}] in CSS pixels; blank: optional rect to clear (3-player layout)
+// views: [{car, x, y, w, h, cam, back}] in CSS pixels; blank: optional rect to clear (3-player layout)
 export function renderRace(R, views, dt, t, blank) {
   if (!race || race.R !== R) return;
   const now = performance.now(); trackPerf((now - lastReal) / 1000); lastReal = now;
@@ -901,21 +966,29 @@ export function renderRace(R, views, dt, t, blank) {
   renderer.setScissorTest(true);
   if (blank) { renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H); renderer.setClearColor(0x0b0f24, 1); renderer.clear(); }
   views.forEach((v, i) => {
-    const cam = updateCamera(i, v, dt);
+    const cam = updateCamera(i, v, dt), st = cam.userData.st;
     race.st.sky.group.children.forEach(o => { if (o.userData.follow) o.position.copy(cam.position); });
     const y = H - (v.y + v.h);
     renderer.setViewport(v.x, y, v.w, v.h); renderer.setScissor(v.x, y, v.w, v.h);
-    const faded = fadeOccluders(R, v.car, cam);
+    const own = race.karts.get(v.car.id), inside = own && st.ck > .55;
+    if (inside) own.root.visible = false;
+    const faded = st.ck > .3 ? [] : fadeOccluders(R, v.car, cam);
     renderer.render(race.scene, cam);
     faded.forEach(unfade);
+    if (inside) own.root.visible = true;
+    if (st.ck > .3) renderCockpit(v.car, cam, st.ck, dt, t);
   });
   perf.calls = renderer.info.render.calls; perf.tris = renderer.info.render.triangles;
 }
+export const viewMode = i => { const st = cams[i] && cams[i].userData.st; return st ? { mode: st.mode, inside: st.ck > .55 } : null; };
 
 // screen position (CSS px) of a world point (x, y, height h) in view i, or null when behind / off-screen
 const _v = new THREE.Vector3();
 export function project(i, v, x, y, h) {
   const cam = cams[i]; if (!cam) return null;
+  // in the cockpit your own car's messages float in front of you
+  const st = cam.userData.st;
+  if (st && st.ck > .55 && v.car && x === v.car.x && y === v.car.y) return { x: v.x + v.w / 2, y: v.y + v.h * (h > 36 ? .3 : .38), dist: 0 };
   _v.set(x, h, y).project(cam);
   if (_v.z > 1 || _v.z < -1) return null;
   const sx = v.x + (_v.x * .5 + .5) * v.w, sy = v.y + (-_v.y * .5 + .5) * v.h;
@@ -935,13 +1008,18 @@ function showroom() {
   const floor = new THREE.Mesh(floorGeo, new THREE.MeshBasicMaterial({ map: radial([[0, 'rgba(160,190,255,.55)'], [.6, 'rgba(120,140,255,.18)'], [1, 'rgba(120,140,255,0)']]), transparent: true, depthWrite: false }));
   scene.add(floor);
   const cam = new THREE.PerspectiveCamera(30, 1.6, 1, 2000);
-  show = { scene, cam, karts: new Map() };
+  show = { scene, cam, karts: new Map(), env: K.makeEnv(SHOW_COLORS) };
   return show;
 }
-function showKart(model, color) {
-  const key = model + '|' + color;
+const SHOW_COLORS = { sky: '#8796ff', haze: '#eef0ff', ground: '#2c3260' };
+function showKart(it) {
+  const key = [it.vehicle, it.color, K.lookKey(it.look), it.avatar, it.number].join('|');
   let k = show.karts.get(key);
-  if (!k) { k = makeKart(model, color); k.shadow.position.y = .3; show.karts.set(key, k); }
+  if (!k) {
+    k = K.makeKart(vehicleOf(it.vehicle), it.color, it.look, { number: it.number || 1, avatar: it.avatar, env: show.env }); k.shadow.position.y = .3;
+    show.karts.set(key, k);
+    if (show.karts.size > 40) { const [k0, old] = show.karts.entries().next().value; old.dispose(); show.karts.delete(k0); }
+  }
   return k;
 }
 // list: [{canvas, model, color, spin}] → draws each preview kart into its 2D canvas
@@ -955,10 +1033,10 @@ export function renderPreviews(list, t) {
     const pr = renderer.getPixelRatio(), bw = Math.round(w * pr), bh = Math.round(h * pr);
     if (bw > W * pr || bh > H * pr) continue;
     if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
-    const k = showKart(vehicleModel(it.vehicle), it.color);
+    const k = showKart(it);
     S.scene.add(k.root);
     k.root.rotation.y = it.angle != null ? it.angle : t * .6 + (it.phase || 0);
-    k.wheels.forEach(wh => { wh.rotation.z = -t * 3; });
+    k.wheels.forEach(wh => { wh.rotation.z = -t * 3; wh.rotation.y = wh.userData.front ? Math.sin(t * 1.3 + (it.phase || 0)) * .3 : 0; });
     k.pivot.position.y = Math.abs(Math.sin(t * 3 + (it.phase || 0))) * 1.2;
     S.cam.aspect = w / h; S.cam.fov = 26;
     S.cam.position.set(0, 46, 128); S.cam.lookAt(0, 9, 0); S.cam.updateProjectionMatrix();
@@ -972,11 +1050,11 @@ export function renderPreviews(list, t) {
   }
 }
 // a still picture of a kart (data URL)
-export function kartPicture(vehicle, color, w = 160, h = 100) {
+export function kartPicture(vehicle, color, w = 160, h = 100, look, avatar) {
   if (!assets) return '';
   const cv = document.createElement('canvas'); cv.style.width = w + 'px'; cv.style.height = h + 'px';
   Object.defineProperty(cv, 'clientWidth', { value: w }); Object.defineProperty(cv, 'clientHeight', { value: h });
-  renderPreviews([{ canvas: cv, vehicle, color, angle: -2.3 }], 0);
+  renderPreviews([{ canvas: cv, vehicle, color, look, avatar, angle: -2.3 }], 0);
   return cv.toDataURL();
 }
 // an aerial picture of a track (data URL), built from the real 3D world
@@ -1014,3 +1092,4 @@ export function trackPicture(def, w = 480, h = 300) {
 }
 export function stats() { return { ...quality(), drops: perf.drops, particles: race ? race.add.list.length + race.soft.list.length : 0 }; }
 export { buildTrack };
+export { LOOK_DEFAULT, cleanLook } from './kart3d.js';
