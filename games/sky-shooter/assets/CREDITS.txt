@@ -1,0 +1,18 @@
+Sky Squad 3D models
+===================
+
+All models are by Kenney (www.kenney.nl), CC0 1.0 Universal (public domain), see License.txt.
+
+  world.glb   scenery that scrolls below the planes:
+              City Kit Commercial 2.1 (buildings, skyscrapers), Watercraft Pack 2.0 (boats, ships, buoy),
+              Space Kit 1.0 (station, satellite dish), plus Nature Kit / Food Kit / Space Kit models
+              re-used from Rainbow Rally (palms, trees, rocks, sweets, moon rocks, crystals, rockets)
+  actors.glb  Watercraft Pack 2.0 (tug boat, large ship: Tug Bot, Big Barge and Admiral Clank's hull),
+              Space Kit 1.0 (meteors: Space Rock)
+
+The planes, the other enemies, the bosses and the pickups are built from simple shapes in code
+(actors3d.js), so they cost no download at all.
+
+The original models were "baked" for the web: every model was merged into one mesh, its colour texture was
+turned into per-vertex colours and it was scaled to size 1. Paintable parts are marked with a "_paint"
+vertex attribute so an enemy can be painted in its own colour.

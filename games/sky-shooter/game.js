@@ -254,6 +254,7 @@
     switch (k) {
       case 'pop': {
         SND.pop(d.big);
+        explode(d.x, d.y, d.c, d.big);
         const n = d.big ? 40 : 12;
         burst(d.x, d.y, [d.c || '#ffd23f', '#ffd23f', '#fff6b0', '#ff7ad9'], n, d.big ? 260 : 160, 'star');
         ring(d.x, d.y, d.big ? 90 : 34, d.c || '#fff');
@@ -268,7 +269,7 @@
         if (p && info) { addFloat(p.x, p.y - 40, `${info.emoji} ${d.to ? 'Heart for ' + d.to + '!' : info.name}`, '#ffffff', 18, info.color); ring(p.x, p.y, 50, info.color); }
         break;
       }
-      case 'hurt': SND.hurt(); if (p) { addFloat(p.x, p.y - 36, 'Oops!', '#ffdddd', 16, '#e0433a'); burst(p.x, p.y, ['#fff', p.color], 10, 140); } shake(3); break;
+      case 'hurt': SND.hurt(); if (p) explode(p.x, p.y, p.color, false); if (p) { addFloat(p.x, p.y - 36, 'Oops!', '#ffdddd', 16, '#e0433a'); burst(p.x, p.y, ['#fff', p.color], 10, 140); } shake(3); break;
       case 'shieldpop': SND.shield(); if (p) { addFloat(p.x, p.y - 36, '🫧 Saved!', '#fff', 16, '#1f6fc2'); ring(p.x, p.y, 44, '#bfe9ff'); } break;
       case 'down':
         SND.down(); shake(4);
@@ -307,13 +308,14 @@
       case 'say': if (G) G.say = { text: d.text, t: 0 }; break;
       case 'bossDown':
         SND.pop(true); FX.play('win'); shake(10);
+        explode(d.x, d.y, '#ffd23f', true); explode(d.x - 50, d.y + 30, '#ff7ad9', true); explode(d.x + 50, d.y - 20, '#7fd6ff', true);
         if (G && G.bg) G.bg.flash = .8;
         for (let i = 0; i < 5; i++) ring(d.x, d.y, 120 + i * 90, ['#fff', '#ffd23f', '#ff7ad9', '#7fd6ff', '#5fe39a'][i], 1 + i * .15);
         burst(d.x, d.y, ['#ffd23f', '#fff', '#ff7ad9', '#7fd6ff', '#5fe39a'], 120, 480, 'star');
         banner('🎉 BOSS POPPED! 🎉', 'go');
         break;
-      case 'bossPop': SND.pop(false); burst(d.x, d.y, ['#ffd23f', '#fff', '#ff7ad9'], 14, 220, 'star'); ring(d.x, d.y, 50, '#fff'); shake(2); break;
-      case 'gumPop': SND.pop(false); burst(d.x, d.y, ['#ff7ad9', '#fff'], 8, 120); break;
+      case 'bossPop': SND.pop(false); explode(d.x, d.y, '#ffd23f', false); burst(d.x, d.y, ['#ffd23f', '#fff', '#ff7ad9'], 14, 220, 'star'); ring(d.x, d.y, 50, '#fff'); shake(2); break;
+      case 'gumPop': SND.pop(false); explode(d.x, d.y, '#ff7ad9', false); burst(d.x, d.y, ['#ff7ad9', '#fff'], 8, 120); break;
       case 'clear': showClear(d); break;
       case 'left': FX.toast(`📡 ${d.name} lost connection: a robot co-pilot 🤖 is flying for them`); break;
       case 'results': showResults(d.list, d.won); break;
@@ -1582,7 +1584,13 @@
     }
     return c;
   }
-  function addPart(o) { if (parts.length < 900) parts.push(o); }
+  // the 3D view (world3d.js) draws the particles when it is on; emoji particles stay on the 2D overlay
+  const use3D = () => !!(window.Sky3D && Sky3D.ok && Sky3D.isReady());
+  function addPart(o) {
+    if (o.kind !== 'emoji' && use3D()) { Sky3D.part(o); return; }
+    if (parts.length < 900) parts.push(o);
+  }
+  function explode(x, y, color, big) { if (use3D()) Sky3D.explode(x, y, { color, big }); }
   function burst(x, y, colors, n, speed = 160, kind = 'dot') {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * TAU, v = speed * (.3 + Math.random() * .7);
@@ -1633,7 +1641,9 @@
   function draw(now, dt) {
     const t = now / 1000;
     g.setTransform(DPR, 0, 0, DPR, 0, 0);
-    g.fillStyle = '#10142a'; g.fillRect(0, 0, W, H);
+    const three = use3D();
+    if (three) g.clearRect(0, 0, W, H);
+    else { g.fillStyle = '#10142a'; g.fillRect(0, 0, W, H); }
     if (!G) return;
     const warp = G.warpT > 0 ? 4 : 1;
     G.bgSpeed += (warp - G.bgSpeed) * Math.min(1, dt * 2);
@@ -1643,19 +1653,24 @@
     g.setTransform(DPR * FS, 0, 0, DPR * FS, DPR * (OX + sx), DPR * (OY + sy));
     // background fills the whole window; the field is the bright part in the middle
     const vx0 = -OX / FS - 20, vx1 = (W - OX) / FS + 20, vy0 = -OY / FS - 20, vy1 = (H - OY) / FS + 20;
-    SP.drawBackground(g, G.bg, vx0, vy0, vx1, vy1, t, G.bgSpeed);
-    g.fillStyle = 'rgba(10,14,40,.42)';
+    // 3D: world, planes, enemies, boss, pickups, player shots and particles (world3d.js).
+    // The 2D canvas on top keeps the hazard lanes, labels, text and the enemy bullets.
+    const drew3D = three && Sky3D.render(G, { t, dt, FS, shakeX: sx, shakeY: sy, speed: G.bgSpeed * (G.phase === 'clear' ? 1.6 : 1), flash: G.bg ? G.bg.flash : 0, paused: G.paused });
+    if (!drew3D) SP.drawBackground(g, G.bg, vx0, vy0, vx1, vy1, t, G.bgSpeed);
+    g.fillStyle = drew3D ? 'rgba(8,10,30,.38)' : 'rgba(10,14,40,.42)';
     g.fillRect(vx0, vy0, -vx0, vy1 - vy0); g.fillRect(FW, vy0, vx1 - FW, vy1 - vy0);
     g.save();
     g.beginPath(); g.rect(0, 0, FW, FH); g.clip();
 
     drawHazards(t);
-    for (const k of G.pickups) SP.drawPickup(g, k.kind, k.x, k.y, t, k.id, D.powerups[k.kind]);
+    if (!drew3D) for (const k of G.pickups) SP.drawPickup(g, k.kind, k.x, k.y, t, k.id, D.powerups[k.kind]);
     for (const e of G.enemies) {
-      g.save(); g.translate(e.x, e.y);
-      if (e.rot) g.rotate(e.rot);
-      SP.drawEnemy(g, { id: e.id, look: e.def.look, color: e.color || e.def.color, size: e.def.size || 1, flash: e.flash, emoji: e.def.emoji }, t);
-      g.restore();
+      if (!drew3D) {
+        g.save(); g.translate(e.x, e.y);
+        if (e.rot) g.rotate(e.rot);
+        SP.drawEnemy(g, { id: e.id, look: e.def.look, color: e.color || e.def.color, size: e.def.size || 1, flash: e.flash, emoji: e.def.emoji }, t);
+        g.restore();
+      }
       if (e.def.mini) {
         const pct = e.hpPct != null ? e.hpPct / 100 : e.hp / e.maxHp;
         if (pct >= 0) { const w = 90; g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(e.x - w / 2, e.y - e.r - 22, w, 8); g.fillStyle = '#ff7ad9'; g.fillRect(e.x - w / 2 + 1, e.y - e.r - 21, (w - 2) * pct, 6); }
@@ -1664,9 +1679,11 @@
     if (G.boss && G.boss.state !== 'gone') {
       const B = G.boss;
       const look = B.aim != null ? [Math.cos(B.aim) * .8, Math.sin(B.aim) * .5] : [0, 0];
-      g.save(); g.translate(B.x, B.y);
-      SP.drawBoss(g, { lookName: B.lookName, color: B.color, phase: B.phase, state: B.state, flash: B.flash, hp: B.hp / B.maxHp, aim: B.aim, look }, t, FS * DPR);
-      g.restore();
+      if (!drew3D) {
+        g.save(); g.translate(B.x, B.y);
+        SP.drawBoss(g, { lookName: B.lookName, color: B.color, phase: B.phase, state: B.state, flash: B.flash, hp: B.hp / B.maxHp, aim: B.aim, look }, t, FS * DPR);
+        g.restore();
+      }
       if (B.state === 'tele') {
         const k = Math.abs(Math.sin(t * 10));
         g.font = `800 ${36 + k * 8}px Fredoka, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -1675,8 +1692,8 @@
       }
     }
     // player shots (see-through, tinted per pilot) under the planes
-    for (const b of G.bullets) if (b.team === 0) SP.drawBullet(g, b.kind, b.x, b.y, b.id, t, Math.atan2(b.vy, b.vx) + Math.PI / 2, b.col);
-    drawPlayers(t, dt);
+    if (!drew3D) for (const b of G.bullets) if (b.team === 0) SP.drawBullet(g, b.kind, b.x, b.y, b.id, t, Math.atan2(b.vy, b.vx) + Math.PI / 2, b.col);
+    drawPlayers(t, dt, drew3D);
     drawParts(dt);
     drawFloats(dt);
     drawSay(t, dt);
@@ -1686,7 +1703,7 @@
 
     // field border
     g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 3; g.strokeRect(-1.5, -1.5, FW + 3, FH + 3);
-    drawTopBars(t);
+    // (progress and boss bars are DOM elements now: see updateTopBar)
     if (G.phase === 'bossWarn') {
       const k = .16 + .08 * Math.sin(t * 4);
       const gr = g.createLinearGradient(0, 0, 0, 120);
@@ -1761,7 +1778,7 @@
     }
   }
 
-  function drawPlayers(t, dt) {
+  function drawPlayers(t, dt, drew3D) {
     // formation links
     const alive = G.players.filter(p => !p.down);
     for (let i = 0; i < alive.length; i++) for (let j = i + 1; j < alive.length; j++) {
@@ -1783,9 +1800,11 @@
       if (p.down) {
         // ghost plane + rescue ring
         const left = Math.max(0, p.downT);
-        g.globalAlpha = .45 + .1 * Math.sin(t * 6);
-        g.save(); g.rotate(Math.sin(t * 3) * .25); SP.drawPlane(g, pl.shape, p.color, p.skin, t, {}); g.restore();
-        g.globalAlpha = 1;
+        if (!drew3D) {
+          g.globalAlpha = .45 + .1 * Math.sin(t * 6);
+          g.save(); g.rotate(Math.sin(t * 3) * .25); SP.drawPlane(g, pl.shape, p.color, p.skin, t, {}); g.restore();
+          g.globalAlpha = 1;
+        }
         g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 3; g.setLineDash([8, 8]); g.lineDashOffset = t * 30;
         g.beginPath(); g.arc(0, 0, T.reviveRadius, 0, TAU); g.stroke(); g.setLineDash([]);
         if (p.revive > 0) { g.strokeStyle = '#5fe39a'; g.lineWidth = 7; g.beginPath(); g.arc(0, 0, T.reviveRadius, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, p.revive)); g.stroke(); }
@@ -1798,6 +1817,14 @@
         continue;
       }
       const blink = p.inv > 0 && Math.floor(t * 8) % 2 === 0;
+      if (drew3D) {
+        // the 3D plane, drones, shield and badge are drawn by world3d.js: only the hit spot here
+        g.fillStyle = '#fff'; g.strokeStyle = p.color; g.lineWidth = 2;
+        g.beginPath(); g.arc(0, 0, Math.max(3, p.hitR * .7), 0, TAU); g.fill(); g.stroke();
+        g.restore();
+        nameTag(p);
+        continue;
+      }
       if (blink) g.globalAlpha = .4;
       if (p.formation) { g.fillStyle = 'rgba(127,214,255,.25)'; g.beginPath(); g.arc(0, 0, 34 + Math.sin(t * 8) * 3, 0, TAU); g.fill(); }
       // helper drones
@@ -1824,14 +1851,16 @@
       g.fillStyle = '#fff'; g.strokeStyle = p.color; g.lineWidth = 2;
       g.beginPath(); g.arc(0, 0, Math.max(3, p.hitR * .7), 0, TAU); g.fill(); g.stroke();
       g.restore();
-      // name tag
-      g.font = '600 12px Fredoka, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      const label = p.robot && p.human ? `🤖 ${p.name}` : p.name;
-      const w = g.measureText(label).width + 12;
-      g.fillStyle = p.color; g.globalAlpha = .9;
-      g.beginPath(); g.roundRect ? g.roundRect(p.x - w / 2, p.y + 34, w, 17, 8) : g.rect(p.x - w / 2, p.y + 34, w, 17); g.fill();
-      g.globalAlpha = 1; g.fillStyle = '#fff'; g.fillText(label, p.x, p.y + 43);
+      nameTag(p);
     }
+  }
+  function nameTag(p) {
+    g.font = '600 12px Rubik, Fredoka, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const label = p.robot && p.human ? `🤖 ${p.name}` : p.name;
+    const w = g.measureText(label).width + 14;
+    g.fillStyle = p.color; g.globalAlpha = .9;
+    g.beginPath(); g.roundRect ? g.roundRect(p.x - w / 2, p.y + 34, w, 17, 8) : g.rect(p.x - w / 2, p.y + 34, w, 17); g.fill();
+    g.globalAlpha = 1; g.fillStyle = '#fff'; g.fillText(label, p.x, p.y + 43);
   }
 
   function drawParts(dt) {
@@ -1944,10 +1973,11 @@
   let hudEls = [];
   function keyHint(lp, p) {
     const L = lp.layouts.map(i => D.controls[i]);
-    const k = n => L.map(l => l.show[n]).join(' / ');
-    const move = L.map(l => `${l.show.up}${l.show.left}${l.show.down}${l.show.right}`).join(' / ');
+    const kb = list => list.map(x => `<kbd>${esc(x)}</kbd>`).join(' ');   // one key cap per layout, so lines wrap between them
+    const k = n => kb(L.map(l => l.show[n]));
+    const move = kb(L.map(l => `${l.show.up}${l.show.left}${l.show.down}${l.show.right}`));
     const pr = pilotPref(lp.slot);
-    return `<kbd>${esc(move)}</kbd> fly · ` + (pr.autoFire ? '<span class="kh">auto-fire</span>' : `<kbd>${esc(k('fire'))}</kbd> fire`) + ` · <kbd>${esc(k('bomb'))}</kbd> 💥` + (lp.mouse ? ' · <span class="kh">🖱️ mouse</span>' : '');
+    return `${move} fly · ` + (pr.autoFire ? '<span class="kh">auto-fire</span>' : `${k('fire')} fire`) + ` · ${k('bomb')} 💥` + (lp.mouse ? ' · <span class="kh">🖱️ mouse</span>' : '');
   }
   function buildHud() {
     const box = $('hudPlayers');
@@ -1957,7 +1987,7 @@
       el.className = 'chip' + (p.human && isMine(p) ? ' mine' : '');
       el.style.setProperty('--pc', p.color);
       el.innerHTML = `
-        <div class="c-av" style="background:${SP.lighter(p.color, .55)}">${p.avatar}</div>
+        <span class="uk-badge c-av" style="--c:${p.color}">${p.avatar}</span>
         <div class="c-main">
           <div class="c-name">${esc(p.name)}${p.human && !isMine(p) ? ' <small>📡</small>' : ''}${!p.human ? ' <small>robot</small>' : ''}</div>
           <div class="c-hearts"></div>
@@ -1968,7 +1998,8 @@
       return { p, el, hearts: el.querySelector('.c-hearts'), wep: el.querySelector('.c-wep'), keys: el.querySelector('.c-keys'), cache: {} };
     });
     refreshHudKeys();
-    $('hudStage').innerHTML = `${G.stage.emoji} <b>Stage ${G.idx + 1}</b> ${esc(G.stage.name)} <small>${G.diff.emoji} ${G.diff.name}</small>`;
+    $('hudStage').innerHTML = `<span class="hs-num">Stage ${G.idx + 1}<i>/${D.stages.length}</i></span><b>${G.stage.emoji} ${esc(G.stage.name)}</b><small>${G.diff.emoji} ${G.diff.name}</small>`;
+    $('topBar').innerHTML = ''; delete $('topBar').dataset.mode;
   }
   function refreshHudKeys() {
     hudEls.forEach(h => {
@@ -1982,19 +2013,53 @@
       const p = G.players.find(x => x.id === h.p.id) || h.p;
       let hearts = '';
       if (p.down) hearts = `<span class="downed">💫 ${G.players.length > 1 ? 'Fly to a friend! ' : ''}${Math.ceil(Math.max(0, p.downT))}s</span>`;
-      else for (let i = 0; i < p.maxHearts; i++) hearts += i < p.hearts ? '❤️' : '🤍';
+      else for (let i = 0; i < p.maxHearts; i++) hearts += `<i class="ht ${i < p.hearts ? 'on' : ''}"></i>`;
       setH(h, 'hearts', h.hearts, hearts);
       const wi = WEAPON_INFO[p.weapon] || WEAPON_INFO.basic;
       let pips = ''; for (let i = 1; i <= T.maxWeaponLevel; i++) pips += `<i class="${i <= p.level ? 'on' : ''}"></i>`;
-      setH(h, 'wep', h.wep, `${wi[0]} ${wi[1]} <span class="pips">${pips}</span>${p.drones ? ' ' + '🛸'.repeat(p.drones) : ''}${p.shield > 0 ? ' 🫧' : ''}${p.formation ? ' 🤝' : ''}`);
+      setH(h, 'wep', h.wep, `<span class="w-ic">${wi[0]}</span> ${wi[1]} <span class="pips">${pips}</span>${p.drones ? ' <span class="w-x">' + '🛸'.repeat(p.drones) + '</span>' : ''}${p.shield > 0 ? ' <span class="w-x">🫧</span>' : ''}${p.formation ? ' <span class="w-x">🤝</span>' : ''}`);
       h.el.classList.toggle('down', !!p.down);
     });
     const st = hudEls[0] ? hudEls[0].cache : {};
     const sc = fmt(G.score), co = fmt(G.coins), bo = G.bombs;
     if (st.sc !== sc) { st.sc = sc; $('hudScore').textContent = sc; }
     if (st.co !== co) { st.co = co; $('hudCoins').textContent = `🪙 ${co}`; }
-    if (st.bo !== bo) { st.bo = bo; $('hudBombs').innerHTML = `💥 ${'⭐'.repeat(bo) || '<small>none</small>'}`; }
+    if (st.bo !== bo) { st.bo = bo; $('hudBombs').innerHTML = `💥 <b>${bo}</b> <small>Star Burst${bo === 1 ? '' : 's'}</small>`; }
+    updateTopBar();
   }
+  // progress along the stage (wave dots, boss crown) or the boss health bar, above the field
+  function updateTopBar() {
+    const el = $('topBar'), B = G.boss, t = performance.now() / 1000;
+    const bossMode = B && B.state !== 'gone' && B.state !== 'enter';
+    const mode = bossMode ? 'boss' : (G.phase === 'play' || G.phase === 'intro' || G.phase === 'bossWarn') ? 'prog' : 'none';
+    if (el.dataset.mode !== mode) {
+      el.dataset.mode = mode;
+      if (mode === 'boss') {
+        const def = D.bosses[G.stage.boss];
+        el.innerHTML = `<div class="tb-boss"><div class="tb-head"><b>👑 ${esc(def.name)}</b><span class="tb-phase"></span></div>
+          <div class="tb-track"><i class="tb-fill"></i><i class="tb-ghost"></i>${def.phases.filter(ph => ph.until > 0).map(ph => `<s style="left:${ph.until * 100}%"></s>`).join('')}</div></div>`;
+      } else if (mode === 'prog') {
+        el.innerHTML = `<div class="tb-prog"><div class="tb-track"><i class="tb-fill"></i><s class="tb-red" style="left:${clamp(1 - 5 / G.stage.bossAt, 0, 1) * 100}%"></s>
+          ${(G.stage.events || []).filter(ev => ev.event === 'wave').map(ev => `<u data-f="${clamp(ev.at / G.stage.bossAt, 0, 1)}" style="left:${clamp(ev.at / G.stage.bossAt, 0, 1) * 100}%"></u>`).join('')}
+          <em class="tb-plane">✈️</em></div><span class="tb-crown">👑</span></div>`;
+      } else el.innerHTML = '';
+    }
+    if (mode === 'boss') {
+      const def = D.bosses[G.stage.boss], pct = clamp(B.hp / B.maxHp, 0, 1);
+      el.querySelector('.tb-fill').style.width = (pct * 100).toFixed(1) + '%';
+      const gh = el.querySelector('.tb-ghost'); const gw = parseFloat(gh.style.width || '100');
+      gh.style.width = Math.max(pct * 100, gw - .4).toFixed(1) + '%';
+      setTxt(el.querySelector('.tb-phase'), `Phase ${B.phase + 1}/${def.phases.length}`);
+      el.classList.toggle('hurt', B.flash > 0);
+    } else if (mode === 'prog') {
+      const f = clamp(G.progress, 0, 1);
+      el.querySelector('.tb-fill').style.width = (f * 100).toFixed(1) + '%';
+      el.querySelector('.tb-plane').style.left = (f * 100).toFixed(1) + '%';
+      el.querySelectorAll('u').forEach(u => u.classList.toggle('on', f >= +u.dataset.f));
+      el.classList.toggle('soon', f >= 1 - 5 / G.stage.bossAt);
+    }
+  }
+  function setTxt(el, v) { if (el && el.textContent !== v) el.textContent = v; }
 
   let bannerTimer = null;
   function banner(text, kind) {
@@ -2043,6 +2108,8 @@
   // =================================================================== SCREENS: intro, clear, hangar, results
   function showScreen(name) {
     ['setup', 'game'].forEach(s => $(s).hidden = s !== name);
+    document.body.classList.toggle('flying', name === 'game');
+    if (name === 'setup' && window.Sky3D && Sky3D.ok) Sky3D.reset();
     if (name === 'setup') ['results', 'pause', 'clear', 'hangar', 'intro'].forEach(id => $(id).hidden = true);
   }
 
@@ -2051,17 +2118,23 @@
     const S = G.stage, boss = D.bosses[S.boss];
     const el = $('intro');
     el.innerHTML = `
-      <div class="intro-card" style="--ink:${S.theme.ink || '#23304a'}; background: linear-gradient(160deg, ${S.theme.sky[0]}, ${S.theme.sky[1]})">
+      <div class="intro-card uk-panel" style="--s0:${S.theme.sky[0]}; --s1:${S.theme.sky[1]}">
         <div class="ic-stage">Stage ${G.idx + 1} of ${D.stages.length}</div>
         <div class="ic-emoji">${S.emoji}</div>
-        <h2>${esc(S.name)}</h2>
+        <h2 class="uk-title">${esc(S.name)}</h2>
+        <div class="uk-rainbow-rule"></div>
         <p>${esc(S.blurb)}</p>
-        <div class="ic-boss"><span class="ic-bossimg"></span><span>Boss: <b>${esc(boss.name)}</b><br><small>${esc(boss.title || '')}</small></span></div>
+        <div class="ic-boss"><span class="ic-bossimg"></span><span><small>Boss</small><b>${esc(boss.name)}</b><em>${esc(boss.title || '')}</em></span></div>
         <div class="ic-tip">${tipFor()}</div>
       </div>`;
-    el.querySelector('.ic-bossimg').appendChild(SP.bossThumb(boss.look, boss.color, 70));
+    el.querySelector('.ic-bossimg').appendChild(window.Sky3D && Sky3D.ok && Sky3D.bossImage ? Sky3D.bossImage(boss.look, boss.color, 84) : SP.bossThumb(boss.look, boss.color, 70));
     el.hidden = false;
     el.classList.remove('out'); void el.offsetWidth;
+    if (window.gsap) {
+      const c = el.querySelector('.intro-card');
+      gsap.fromTo(c, { y: 60, scale: .85, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: .6, ease: 'back.out(1.6)' });
+      UIKit.stagger(c.querySelectorAll('.ic-emoji, h2, p, .ic-boss, .ic-tip'), { delay: .15, each: .07 });
+    }
     FX.play('whoosh');
     clearTimeout(introTimer);
     introTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => { el.hidden = true; }, 500); }, 2900);
@@ -2084,24 +2157,26 @@
     const el = $('clear');
     const names = ['Stage cleared', `Few bumps (${D.medals.fewHitsPerPlayer * G.players.length} hits or less)`, `Coin catcher (${Math.round(D.medals.coinShare * 100)}% of coins)`];
     el.innerHTML = `
-      <div class="ov-card clear-card">
-        <div class="ov-icon">🎉</div>
-        <h2>${esc(G.stage.name)} cleared!</h2>
+      <div class="ov-card clear-card uk-panel">
+        <div class="ov-kicker">Stage ${d.idx + 1} cleared</div>
+        <h2 class="uk-title">${esc(G.stage.name)}</h2>
+        <div class="uk-rainbow-rule"></div>
         <div class="stars">${d.stars.map((s, i) => `<span class="star ${s ? 'on' : ''}" style="animation-delay:${.3 + i * .35}s" title="${esc(names[i])}">⭐</span>`).join('')}</div>
         <div class="star-names">${d.stars.map((s, i) => `<span class="${s ? 'on' : ''}">${s ? '✔' : '○'} ${esc(names[i])}</span>`).join('')}</div>
         <div class="clear-stats">
-          <div><small>Stage score</small><b>${fmt(d.score)}</b></div>
-          <div><small>Coins grabbed</small><b>🪙 ${fmt(d.coinsGot)}</b></div>
-          <div><small>Best team combo</small><b>🔥 ${d.combo}</b></div>
-          <div><small>Team score</small><b>${fmt(d.total)}</b></div>
+          <div><small>Stage score</small><b data-count="${d.score}">0</b></div>
+          <div><small>Coins grabbed</small><b>🪙 <span data-count="${d.coinsGot}">0</span></b></div>
+          <div><small>Best combo</small><b>🔥 <span data-count="${d.combo}">0</span></b></div>
+          <div><small>Team score</small><b data-count="${d.total}">0</b></div>
         </div>
         ${d.last ? '<p class="win-line">🏆 You beat the last boss! The sky is safe!</p>' : ''}
         ${newUnlocksHtml(d)}
         <div class="ov-btns" id="clearBtns">
-          ${isAuth() ? (d.last ? '<button class="btn big green" data-act="results">🏆 See the awards!</button>' : '<button class="btn big green" data-act="hangar">🛠️ To the hangar!</button>') : '<p class="wait">⏳ The host will continue…</p>'}
+          ${isAuth() ? (d.last ? '<button class="uk-btn primary xl shine" data-act="results">🏆 See the awards!</button>' : '<button class="uk-btn primary xl shine" data-act="hangar">🛠️ To the hangar!</button>') : '<p class="wait">⏳ The host will continue…</p>'}
         </div>
       </div>`;
-    el.hidden = false;
+    UIKit.openModal(el);
+    el.querySelectorAll('[data-count]').forEach((b, i) => UIKit.countUp(b, +b.dataset.count, { duration: 1.1, delay: .4 + i * .1, format: fmt }));
     FX.confetti(d.last ? 5000 : 2200);
     setTimeout(() => FX.play('win'), 300);
     const b = el.querySelector('[data-act]');
@@ -2120,7 +2195,7 @@
   function showHangar() {
     $('clear').hidden = true; $('pause').hidden = true;
     if (G) G.paused = false;
-    $('hangar').hidden = false;
+    $('hangar').hidden = false; delete $('hangar').dataset.shown;
     renderHangar();
   }
   function renderHangar() {
@@ -2131,29 +2206,32 @@
     const coins = RUN.coins;
     const scroll = el.querySelector('.hangar-card') ? el.querySelector('.hangar-card').scrollTop : 0;
     el.innerHTML = `
-      <div class="hangar-card">
+      <div class="hangar-card uk-panel">
         <div class="hg-head">
-          <div><h2>🛠️ The Hangar</h2><p>Spend the team's coins on upgrades. Upgrades last this whole adventure; planes, paint and trails are yours forever!</p></div>
-          <div class="hg-coins">🪙 <b>${fmt(coins)}</b><small>team coins</small></div>
+          <div><span class="kicker">Between stages</span><h2 class="uk-title">The Hangar</h2><p>Spend the team's coins on upgrades. Upgrades last this whole adventure; planes, paint and trails are yours forever!</p></div>
+          <div class="hg-coins"><span class="coin3d">🪙</span><b>${fmt(coins)}</b><small>team coins</small></div>
         </div>
-        <div class="hg-next" style="background: linear-gradient(120deg, ${next.theme.sky[0]}, ${next.theme.sky[1]}); color:${next.theme.ink}">
+        <div class="hg-next" style="--s0:${next.theme.sky[0]}; --s1:${next.theme.sky[1]}">
           <span class="hg-next-emoji">${next.emoji}</span>
-          <div><small>Next: Stage ${RUN.stageIdx + 1}</small><b>${esc(next.name)}</b><span>Boss: ${esc(boss.name)}</span></div>
+          <div><small>Next up · Stage ${RUN.stageIdx + 1}</small><b>${esc(next.name)}</b><span>Boss: ${esc(boss.name)}</span></div>
           <div class="hg-team">${teamShopHtml()}</div>
         </div>
         <div class="hg-pilots">${RUN.order.map(id => pilotShopHtml(RUN.pilots[id], canPilot(RUN.pilots[id]), coins)).join('')}</div>
         <div class="ov-btns">
-          ${isAuth() ? `<button class="btn big green" data-go>▶ Fly to ${esc(next.name)}!</button><button class="btn purple" data-end>🏁 End adventure &amp; see awards</button>` : '<p class="wait">⏳ Shop for your plane! The host starts the next stage.</p>'}
+          ${isAuth() ? `<button class="uk-btn primary xl shine" data-go>Fly to ${esc(next.name)} <b class="arrow">›</b></button><button class="uk-btn ghost" data-end>🏁 End adventure &amp; see awards</button>` : '<p class="wait">⏳ Shop for your plane! The host starts the next stage.</p>'}
         </div>
       </div>`;
     el.querySelector('.hangar-card').scrollTop = scroll;
     el.querySelectorAll('.hg-pilot').forEach(card => {
       const pid = card.dataset.pid;
       card.querySelectorAll('canvas[data-thumb]').forEach(() => {});
+      const p = RUN.pilots[pid];
       card.querySelectorAll('[data-plane-thumb]').forEach(slot => {
-        const pl = planeById(slot.dataset.planeThumb), p = RUN.pilots[pid];
-        slot.prepend(SP.planeThumb(pl.shape, p.color, p.skin, 48));
+        const pl = planeById(slot.dataset.planeThumb);
+        slot.prepend(planeImg(pl.shape, p.color, p.skin, 48));
       });
+      const pv = card.querySelector('.hp-preview');
+      if (pv) { const pl = planeById(p.plane); pv.appendChild(window.Sky3D && Sky3D.ok ? Sky3D.livePlane({ shape: pl.shape, color: p.color, skin: p.skin }, 150) : SP.planeThumb(pl.shape, p.color, p.skin, 120)); }
     });
     el.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => { FX.play('click'); Net.send({ t: 'buy', pid: b.dataset.pid, item: b.dataset.buy }); });
     el.querySelectorAll('[data-look]').forEach(b => b.onclick = () => {
@@ -2164,6 +2242,7 @@
       const lp = localPlayers.find(l => l.id === b.dataset.pid);
       if (lp) { const pr = pilotPref(lp.slot); pr[what] = id; savePrefs(); }
     });
+    if (!el.dataset.shown) { el.dataset.shown = '1'; UIKit.stagger(el.querySelectorAll('.hg-head, .hg-next, .hg-pilot'), { each: .07 }); }
     const go = el.querySelector('[data-go]');
     if (go) go.onclick = () => { FX.play('whoosh'); $('hangar').hidden = true; hostStartStage(RUN.stageIdx); };
     const end = el.querySelector('[data-end]');
@@ -2198,9 +2277,9 @@
     }).join('');
     const pl = planeById(p.plane);
     return `<div class="hg-pilot" data-pid="${p.id}" style="--pc:${p.color}">
-      <div class="hp-head"><span class="g-av" style="background:${SP.lighter(p.color, .55)}">${p.avatar}</span><b>${esc(p.name)}</b>
+      <div class="hp-head"><span class="uk-badge" style="--c:${p.color}">${p.avatar}</span><b>${esc(p.name)}</b>
         ${mine ? '' : `<small class="other">${p.robot ? '🤖 robot' : '📡 on another computer'}</small>`}</div>
-      <div class="hp-plane"><b>${esc(pl.name)}</b> <small>${esc(pl.blurb)}</small></div>
+      <div class="hp-show"><div class="hp-preview"></div><div class="hp-plane"><b>${esc(pl.name)}</b><small>${esc(pl.blurb)}</small></div></div>
       <div class="hp-planes">${planes}</div>
       <div class="hp-ups">${ups}</div>
       <details class="hp-looks"><summary>🎨 Paint &amp; trail</summary>
@@ -2224,27 +2303,38 @@
     if (G) G.phase = 'clear';
     const awardOf = id => id === 'robot' ? { icon: '🤖', title: 'Robot Buddy', desc: 'Beep boop, great teamwork!' } : D.awards.find(a => a.id === id);
     const el = $('results');
+    // podium: who helped the team most (pops, boss damage, rescues, coins); everybody still gets awards
+    const rank = d.list.map(r => ({ r, v: r.st.pops * 10 + r.st.bossDmg + r.st.revives * 60 + r.st.coins * 2 })).sort((a, b) => b.v - a.v);
     el.innerHTML = `
-      <div class="results-card">
-        <h1>${d.won ? '🏆 The sky is safe! 🎊' : '✈️ What an adventure! 🎊'}</h1>
+      <div class="results-card uk-panel">
+        <span class="kicker">${d.won ? 'Adventure complete' : 'Adventure over'}</span>
+        <h1 class="uk-title">${d.won ? 'The sky is <span class="rainbow">safe!</span>' : 'What an <span class="rainbow">adventure!</span>'}</h1>
         <p class="result-sub">${d.won ? 'You beat every boss together. Amazing teamwork!' : 'Great flying, team! Come back and go even further.'}</p>
-        <div class="team-total"><small>Team score</small><b>${fmt(d.score)}</b><span>🪙 ${fmt(d.coins)} coins in the bank</span></div>
-        <div class="stage-row">${d.stages.map(s => { const st = D.stages.find(x => x.id === s.id); return `<span class="stage-pill">${st.emoji} ${esc(st.name)} <b>${'⭐'.repeat(s.stars)}${'☆'.repeat(3 - s.stars)}</b></span>`; }).join('') || '<span class="stage-pill">Keep practising! 💪</span>'}</div>
-        <div class="result-list">${d.list.map((r, i) => `
-          <div class="rcard" style="--pc:${r.color}; animation-delay:${i * .12}s">
-            <div class="r-av" style="background:${SP.lighter(r.color, .55)}">${r.avatar}</div>
-            <div>
+        <div class="res-top">
+          <div class="team-total"><small>Team score</small><b data-count="${d.score}">0</b><span>🪙 ${fmt(d.coins)} coins in the bank</span>
+            <div class="stage-row">${d.stages.map(s => { const st = D.stages.find(x => x.id === s.id); return `<span class="stage-pill">${st.emoji} ${esc(st.name)} <b>${'★'.repeat(s.stars)}<i>${'★'.repeat(3 - s.stars)}</i></b></span>`; }).join('') || '<span class="stage-pill">Keep practising! 💪</span>'}</div>
+          </div>
+          <div id="resPodium" class="res-podium"></div>
+        </div>
+        <div class="result-list n${d.list.length}">${d.list.map((r, i) => `
+          <div class="rcard" style="--pc:${r.color}">
+            <span class="uk-badge r-av" style="--c:${r.color}">${r.avatar}</span>
+            <div class="r-main">
               <div class="r-name">${esc(r.name)}</div>
-              <div class="awards">${r.awards.map(id => { const a = awardOf(id); return a ? `<span class="award">${a.icon} ${a.title}<small>${a.desc}</small></span>` : ''; }).join('')}</div>
+              <div class="awards">${r.awards.map(id => { const a = awardOf(id); return a ? `<span class="award"><i>${a.icon}</i><span><b>${a.title}</b><small>${a.desc}</small></span></span>` : ''; }).join('')}</div>
             </div>
-            <div class="r-stats"><span>🎯 ${r.st.pops}</span><span>🪙 ${r.st.coins}</span><span>🚑 ${r.st.revives}</span></div>
+            <div class="r-stats"><span title="Pops">🎯 ${r.st.pops}</span><span title="Coins">🪙 ${r.st.coins}</span><span title="Rescues">🚑 ${r.st.revives}</span></div>
           </div>`).join('')}</div>
         <div class="ov-btns">
-          ${isAuth() ? '<button class="btn big green" data-again>🔁 New adventure</button><button class="btn big blue" data-setup>⚙️ Change setup</button>' : '<p class="wait">⏳ The host can start a new adventure…</p>'}
-          <a class="btn big gray" href="../../">🎮 All games</a>
+          ${isAuth() ? '<button class="uk-btn primary lg shine" data-again>🔁 New adventure</button><button class="uk-btn blue lg" data-setup>⚙️ Change setup</button>' : '<p class="wait">⏳ The host can start a new adventure…</p>'}
+          <a class="uk-btn ghost lg" href="../../">🎮 All games</a>
         </div>
       </div>`;
     el.hidden = false;
+    UIKit.openModal(el);
+    UIKit.podium(el.querySelector('#resPodium'), rank.slice(0, 3).map((x, i) => ({ place: i + 1, name: x.r.name, avatar: x.r.avatar, color: x.r.color, sub: `🎯 ${x.r.st.pops} pops` })));
+    el.querySelectorAll('[data-count]').forEach(b => UIKit.countUp(b, +b.dataset.count, { duration: 1.4, delay: .3, format: fmt }));
+    UIKit.stagger(el.querySelectorAll('.rcard'), { delay: 1.2, each: .12 });
     FX.play('win'); FX.confetti(4500);
     const again = el.querySelector('[data-again]');
     if (again) again.onclick = () => { FX.play('click'); el.hidden = true; hostNewRun(); };
@@ -2254,6 +2344,10 @@
 
   // =================================================================== SETUP SCREEN
   let lobbyMode = 'local';
+  // a plane picture: 3D when the 3D view is available, else the flat sprite
+  function planeImg(shape, color, skin, px) {
+    return window.Sky3D && Sky3D.ok ? Sky3D.planeImage({ shape, color, skin }, px) : SP.planeThumb(shape, color, skin, px);
+  }
   function renderPilots() {
     const box = $('pilots');
     const players = Family.loadPlayers();
@@ -2266,17 +2360,17 @@
       card.className = 'pilot-card'; card.style.setProperty('--pc', p.color);
       const keysHtml = layouts.map(li => {
         const L = D.controls[li];
-        return `<div class="keypad"><span></span><kbd>${L.show.up}</kbd><span></span><kbd>${L.show.left}</kbd><kbd>${L.show.down}</kbd><kbd>${L.show.right}</kbd></div>`;
+        return `<div class="keypad"><span></span><span class="uk-kbd">${L.show.up}</span><span></span><span class="uk-kbd">${L.show.left}</span><span class="uk-kbd">${L.show.down}</span><span class="uk-kbd">${L.show.right}</span></div>`;
       }).join('<span class="or">or</span>');
       const L0 = D.controls[layouts[0]];
       card.innerHTML = `
-        <div class="g-head"><span class="g-av" style="background:${SP.lighter(p.color, .55)}">${p.avatar}</span><b>${esc(p.name)}</b></div>
+        <div class="g-head"><span class="uk-badge" style="--c:${p.color}">${p.avatar}</span><b>${esc(p.name)}</b></div>
+        <div class="g-show"><div class="g-hero"></div><div class="g-plane-info"></div></div>
         <div class="g-planes"></div>
-        <div class="g-plane-info"></div>
-        <div class="g-keys">${keysHtml}<div class="g-extra"><span><kbd>${esc(L0.show.fire)}</kbd> fire</span><span><kbd>${esc(L0.show.bomb)}</kbd> 💥 Star Burst</span></div></div>
+        <div class="g-keys">${keysHtml}<div class="g-extra"><span><span class="uk-kbd">${esc(L0.show.fire)}</span> fire</span><span><span class="uk-kbd">${esc(L0.show.bomb)}</span> Star Burst</span></div></div>
         <div class="g-toggles">
-          <button class="g-tog ${pr.autoFire ? 'on' : ''}" data-tog="autoFire">${pr.autoFire ? '🔫 Auto-fire ON: just fly!' : '🔫 Auto-fire OFF: hold ' + esc(L0.show.fire)}</button>
-          <button class="g-tog ${pr.mouse ? 'on' : ''}" data-tog="mouse">${pr.mouse ? '🖱️ Fly with the mouse: ON' : '🖱️ Fly with the mouse'}</button>
+          <button class="uk-toggle" aria-pressed="${!!pr.autoFire}" data-tog="autoFire"><span class="knob"></span>${pr.autoFire ? 'Auto-fire: just fly!' : 'Auto-fire off: hold ' + esc(L0.show.fire)}</button>
+          <button class="uk-toggle" aria-pressed="${!!pr.mouse}" data-tog="mouse"><span class="knob"></span>Fly with the mouse</button>
         </div>`;
       const grid = card.querySelector('.g-planes');
       D.planes.forEach(pl => {
@@ -2284,13 +2378,14 @@
         const b = document.createElement('button');
         b.className = 'plane-btn' + (pl.id === pr.plane ? ' sel' : '') + (ok ? '' : ' locked');
         b.title = ok ? `${pl.name}: ${pl.blurb}` : `Locked: clear ${D.stages.find(s => s.id === pl.unlock.clear).name} or buy it in the hangar`;
-        b.appendChild(SP.planeThumb(pl.shape, ok ? p.color : '#b6c0d6', ok ? pr.skin : 'plain', 56));
+        b.appendChild(planeImg(pl.shape, ok ? p.color : '#8a93b0', ok ? pr.skin : 'plain', 56));
         const nm = document.createElement('small'); nm.textContent = ok ? pl.name : '🔒'; b.appendChild(nm);
         b.onclick = () => { if (!ok) { FX.toast(b.title); return; } pr.plane = pl.id; savePrefs(); FX.play('pop'); renderPilots(); };
         grid.appendChild(b);
       });
       const cur = planeById(pr.plane);
-      card.querySelector('.g-plane-info').innerHTML = `<b>${esc(cur.name)}</b>: ${esc(cur.blurb)}`;
+      card.querySelector('.g-plane-info').innerHTML = `<b>${esc(cur.name)}</b><span>${esc(cur.blurb)}</span>`;
+      card.querySelector('.g-hero').appendChild(planeImg(cur.shape, p.color, pr.skin, 110));
       card.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => {
         const k = b.dataset.tog;
         pr[k] = !pr[k];
@@ -2300,6 +2395,7 @@
       box.appendChild(card);
     });
     if (!slots.length) box.innerHTML = '<p class="hint">Pick who is playing above.</p>';
+    renderDocSum();
   }
 
   function renderStagePicker() {
@@ -2310,12 +2406,11 @@
     D.stages.forEach((s, i) => {
       const ok = i < open, best = progress.best[s.id];
       const b = document.createElement('button');
-      b.className = 'stage-card' + (i === prefs.stage ? ' sel' : '') + (ok ? '' : ' locked');
-      b.style.background = `linear-gradient(160deg, ${s.theme.sky[0]}, ${s.theme.sky[1]})`;
-      b.style.color = s.theme.ink || '#23304a';
-      b.innerHTML = `<span class="sc-num">${i + 1}</span><span class="sc-emoji">${ok ? s.emoji : '🔒'}</span><b>${esc(s.name)}</b>
-        <small>${ok ? (best ? `${'⭐'.repeat(best.stars)}${'☆'.repeat(3 - best.stars)} · best ${fmt(best.score)}` : 'Not cleared yet') : 'Clear the stage before'}</small>`;
-      b.onclick = () => { if (!ok) { FX.toast('🔒 Clear the stage before to unlock this one!'); return; } prefs.stage = i; savePrefs(); FX.play('click'); renderStagePicker(); };
+      b.className = 'uk-card stage-card' + (i === prefs.stage ? ' is-selected' : '') + (ok ? '' : ' locked');
+      b.style.setProperty('--s0', s.theme.sky[0]); b.style.setProperty('--s1', s.theme.sky[1]);
+      b.innerHTML = `<span class="sc-art"><span class="sc-num">${i + 1}</span><span class="sc-emoji">${ok ? s.emoji : '🔒'}</span></span>
+        <span class="sc-txt"><b>${esc(s.name)}</b><small>${ok ? (best ? `<span class="sc-stars">${'★'.repeat(best.stars)}<i>${'★'.repeat(3 - best.stars)}</i></span> best ${fmt(best.score)}` : 'Not cleared yet') : 'Clear the stage before'}</small></span>`;
+      b.onclick = () => { if (!ok) { FX.toast('🔒 Clear the stage before to unlock this one!'); return; } prefs.stage = i; savePrefs(); FX.play('click'); renderStagePicker(); renderDocSum(); };
       box.appendChild(b);
     });
   }
@@ -2325,38 +2420,36 @@
     box.innerHTML = '';
     Object.entries(D.difficulties).forEach(([id, d]) => {
       const b = document.createElement('button');
-      b.className = 'diff-card' + (prefs.difficulty === id ? ' sel' : '');
+      b.className = 'uk-card diff-card' + (prefs.difficulty === id ? ' is-selected' : '');
       b.innerHTML = `<span>${d.emoji}</span><b>${d.name}</b><small>${esc(d.blurb)}</small>`;
       b.onclick = () => { prefs.difficulty = id; savePrefs(); FX.play('click'); renderDifficulty(); };
       box.appendChild(b);
     });
-    const bb = $('buddyPicker');
-    bb.innerHTML = '';
-    [[0, 'No thanks'], [1, '🤖 Yes, bring Robo!']].forEach(([v, label]) => {
-      const b = document.createElement('button');
-      b.className = 'choice' + ((prefs.buddy | 0) === v ? ' sel' : '');
-      b.textContent = label;
-      b.onclick = () => { prefs.buddy = v; savePrefs(); FX.play('click'); renderDifficulty(); };
-      bb.appendChild(b);
-    });
+    UIKit.seg($('buddyPicker'), [0, 1], prefs.buddy | 0, v => { prefs.buddy = v; savePrefs(); FX.play('click'); renderDocSum(); }, v => v ? '🤖 Bring Robo!' : 'No thanks');
+    renderDocSum();
   }
 
   function renderProgressLine() {
     const stars = Object.values(progress.best).reduce((s, b) => s + (b.stars || 0), 0);
     const planes = D.planes.filter(p => planeUnlocked(p)).length;
-    $('progressLine').innerHTML = `<span>🪙 <b>${fmt(progress.coins)}</b> team coins</span><span>⭐ <b>${stars}</b> / ${D.stages.length * 3} stars</span>
-      <span>✈️ <b>${planes}</b> / ${D.planes.length} planes</span><span>🏆 best adventure <b>${fmt(progress.bestRun)}</b></span>${DEBUG ? '<span class="dbg">🐞 debug: 9 = invincible, 0 = skip to boss, - = hurt boss, = = clear stage</span>' : ''}`;
+    $('progressLine').innerHTML = `<span class="uk-chip" style="--c:#ffcf4a">🪙 <b>${fmt(progress.coins)}</b> team coins</span><span class="uk-chip" style="--c:#ffcc3d">★ <b>${stars}</b> / ${D.stages.length * 3} stars</span>
+      <span class="uk-chip" style="--c:#7fd0ff">✈️ <b>${planes}</b> / ${D.planes.length} planes</span><span class="uk-chip" style="--c:#c0a2ff">🏆 best adventure <b>${fmt(progress.bestRun)}</b></span>${DEBUG ? '<span class="uk-chip dbg" style="--c:#ff8a3d">🐞 debug: 9 = invincible, 0 = skip to boss, - = hurt boss, = = clear stage</span>' : ''}`;
+  }
+  function renderDocSum() {
+    const st = D.stages[prefs.stage] || D.stages[0], df = diffOf(prefs.difficulty), n = activeSlots().length;
+    const el = $('dockSum'); if (!el) return;
+    el.innerHTML = `<span class="ds-emoji">${st.emoji}</span><span><b>${esc(st.name)}</b><small>${df.emoji} ${esc(df.name)} · ${n} pilot${n === 1 ? '' : 's'}${prefs.buddy ? ' + 🤖 Robo' : ''}</small></span>`;
   }
 
   function syncStartButton() {
     if ($('setup').hidden) return;
     const btn = $('startBtn');
     const real = document.querySelector('#lobby [data-start]');
-    let label = '✈️ Take off!', dis = false;
+    let label = 'Take off!', dis = false;
     if (lobbyMode === 'join') { label = Net.role === 'client' ? '⏳ Waiting for the host to start…' : '🔗 Join a room first (above)'; dis = true; }
     else if (!real) { label = '🌐 Create a room first (above)'; dis = true; }
     else dis = real.disabled;
-    if (btn.textContent !== label) btn.textContent = label;
+    if (btn.dataset.label !== label) { btn.dataset.label = label; btn.innerHTML = `<span>${label}</span>` + (dis ? '' : ' <b class="arrow">›</b>'); }
     btn.disabled = dis;
   }
 
@@ -2366,7 +2459,20 @@
     renderProgressLine();
     // a little parade of enemies and bosses for the title screen
     const parade = $('parade');
-    ['buzz', 'bee', 'puff', 'blob', 'bolt', 'rocket', 'gumdrop', 'turret', 'beep', 'blimp'].forEach(id => { const e = D.enemies[id]; parade.appendChild(SP.enemyThumb(e.look, e.color, 46, e.emoji)); });
+    const fillParade = () => {
+      parade.innerHTML = '';
+      ['buzz', 'bee', 'puff', 'blob', 'bolt', 'rocket', 'gumdrop', 'turret', 'beep', 'blimp'].forEach(id => { const e = D.enemies[id]; parade.appendChild(window.Sky3D && Sky3D.ok && Sky3D.enemyImage ? Sky3D.enemyImage(e.look, e.color, 54, e.emoji) : SP.enemyThumb(e.look, e.color, 46, e.emoji)); });
+    };
+    fillParade();
+    const qualityPicker = id => window.Sky3D && Sky3D.ok && UIKit.seg($(id), ['auto', 'high', 'medium', 'low'], Sky3D.quality().pref, v => { Sky3D.setQuality(v); FX.play('click'); }, v => v[0].toUpperCase() + v.slice(1));
+    // the 3D module loads after this script: redraw the pictures in 3D once it is there
+    const on3D = () => {
+      if (!window.Sky3D || !Sky3D.ok) { $('noGL').hidden = false; $('qualityPicker').closest('.opt').hidden = true; $('pauseQuality').closest('.ov-opt').hidden = true; return; }
+      fillParade(); renderPilots(); qualityPicker('qualityPicker');
+    };
+    if (window.Sky3D) on3D(); else { window.addEventListener('sky3d', on3D, { once: true }); setTimeout(() => { if (!window.Sky3D) $('noGL').hidden = false; }, 5000); }
+    $('pauseBtn').addEventListener('click', () => qualityPicker('pauseQuality'));
+    window.addEventListener('keydown', e => { if (e.code === 'Escape') setTimeout(() => qualityPicker('pauseQuality'), 0); });
     Lobby.mount($('lobby'), {
       gameId: 'sky-shooter', min: 1, max: 4,
       getSettings: () => ({ difficulty: prefs.difficulty, stage: prefs.stage, buddy: prefs.buddy | 0 }),
@@ -2427,7 +2533,9 @@
     debug: DEBUG ? { skip: () => debugKey('Digit0'), hurtBoss: f => G.boss && damageBoss(G.boss.maxHp * (f || .25), G.players[0].id), clear: () => debugKey('Equal'), god: on => { G.god = on; }, stage: i => hostStartStage(i), step,
       // jump to a stage time (seconds) and skip the waves before it
       at: sec => { if (G.phase === 'intro') setPhase('play'); G.st = sec; while (G.si < G.spawns.length && G.spawns[G.si].at < sec) G.si++; },
-      spawn: (id, x) => spawnEnemy(id, (x != null ? x : .5) * FW, -30) } : null,
+      spawn: (id, x) => spawnEnemy(id, (x != null ? x : .5) * FW, -30),
+      // knock pilot i out of the sky (to test rescues)
+      down: i => { const p = G.players[i || 0], god = G.god; G.god = false; while (p && !p.down) { p.inv = 0; p.shield = 0; hurtPlayer(p); } G.god = god; } } : null,
   };
 
   resize();

@@ -5,87 +5,113 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sky Squad · Family Game Night</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈️</text></svg>">
+  <link rel="preload" href="../../shared/fonts/unbounded-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../../shared/fonts/rubik-latin-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../../shared/base.css">
+  <link rel="stylesheet" href="../../shared/ui-kit.css">
   <link rel="stylesheet" href="style.css">
+  <!-- 3D library (vendored copy, see shared/vendor). Needs a web server: python -m http.server -->
+  <script type="importmap">
+    { "imports": { "three": "../../shared/vendor/three/three.module.min.js", "three/addons/": "../../shared/vendor/three/addons/" } }
+  </script>
 </head>
-<body>
-  <div class="bg-clouds"></div>
+<body class="uk sky">
+  <div class="sk-bg" aria-hidden="true"><i></i><i></i><i></i></div>
 
   <!-- ============ SETUP ============ -->
   <section id="setup" class="screen">
-    <div class="setup-card">
-      <a href="../../" class="back-link">← All games</a>
-      <div class="setup-title">
-        <div class="hero-plane">✈️<span class="sparkle">✨</span></div>
-        <h1>Sky Squad</h1>
-        <p>Fly together, pop silly robots and grumpy clouds, and beat the bosses as a team!</p>
-        <div id="parade" class="parade"></div>
-        <div id="progressLine" class="progress-line"></div>
+    <header class="sk-head">
+      <a href="../../" class="uk-btn ghost sm back">← All games</a>
+      <div class="sk-logo">
+        <span class="kicker">Family Game Night</span>
+        <h1 class="uk-title">Sky <span class="rainbow">Squad</span></h1>
+        <div class="uk-rainbow-rule"></div>
       </div>
+      <p class="tagline">Fly together, pop silly robots and grumpy clouds, and beat the bosses as a team!</p>
+      <div id="parade" class="parade"></div>
+      <div id="progressLine" class="progress-line"></div>
+    </header>
 
-      <h3>👨‍👩‍👧‍👦 Who's flying?</h3>
-      <div id="lobby"></div>
+    <div id="noGL" class="uk-panel nogl" hidden>
+      <b>Your browser can't show 3D graphics right now, so Sky Squad uses its flat look.</b>
+      <span>For the 3D look, try Chrome, Edge or Firefox, and open the game through a web server (see the README).</span>
+    </div>
 
-      <h3>✈️ Pick your plane <small>(players on this computer)</small></h3>
-      <div id="pilots" class="pilots"></div>
+    <main class="sk-steps">
+      <section class="uk-panel sk-step">
+        <h2 class="uk-step"><i>1</i> Who's flying?</h2>
+        <div id="lobby"></div>
+      </section>
 
-      <div id="gameSettings">
-        <h3>🗺️ Where do we start?</h3>
+      <section class="uk-panel sk-step">
+        <h2 class="uk-step"><i>2</i> Pick your plane <small>for the players on this computer</small></h2>
+        <div id="pilots" class="pilots"></div>
+      </section>
+
+      <section id="gameSettings" class="uk-panel sk-step">
+        <h2 class="uk-step"><i>3</i> Where do we start?</h2>
         <div id="stagePicker" class="stage-grid"></div>
         <div class="opt-row">
-          <div class="opt-grow"><h3>🎚️ How tricky?</h3><div id="diffPicker" class="diff-grid"></div></div>
-          <div><h3>🤖 Robot wingmate</h3><div id="buddyPicker" class="choices"></div><p class="hint small">A friendly robot plane flies with you (great for 1–2 players).</p></div>
+          <div class="opt opt-grow"><span class="opt-lbl">How tricky?</span><div id="diffPicker" class="diff-grid"></div></div>
+          <div class="opt"><span class="opt-lbl">Robot wingmate</span><div id="buddyPicker"></div><p class="hint small">A friendly robot plane flies with you (great for 1–2 players).</p></div>
+          <div class="opt"><span class="opt-lbl">Graphics</span><div id="qualityPicker"></div><p class="hint small">Auto picks the best look your computer can keep smooth.</p></div>
         </div>
-      </div>
+      </section>
 
-      <details class="how">
-        <summary>📜 How to play</summary>
+      <details class="uk-panel how">
+        <summary>How to play</summary>
         <ul>
           <li>✈️ <b>Fly</b> with your four keys. <b>Auto-fire</b> is on, so you only have to steer!</li>
           <li>🎯 Pop enemies to make them burst into <b>stars and coins</b>. Grab the 🪙 coins!</li>
           <li>⚡ Catch <b>power-ups</b>: ⚡ more power, 🌟 spread, 🔆 laser, 💫 homing stars, 🫧 shield, 🛸 helper drone, 💥 Star Burst, ❤️ heart.</li>
+          <li>🔴 <b>Red and pink dots with a dark ring are enemy bullets</b>: dodge them! The little white dot on your plane is the only spot that can get hit.</li>
           <li>💥 Your <b>Star Burst</b> key pops every bullet on the screen. The whole team shares them!</li>
           <li>🤝 Fly <b>close to a teammate</b> for a formation boost: you shoot faster together.</li>
           <li>💫 Out of hearts? You float as a ghost for a few seconds. A teammate can fly into your ring to <b>rescue</b> you right away!</li>
           <li>👀 Bosses show a big <b>!</b> and colourful warning lanes before every attack. Yellow and red lanes are danger, green is safe.</li>
           <li>🛠️ Between stages, spend coins in the <b>hangar</b>: faster shooting, extra hearts, drones, new planes, paint and trails.</li>
-          <li>⏸️ Press <kbd>Esc</kbd> to pause. Everybody gets an award at the end!</li>
+          <li>⏸️ Press <span class="uk-kbd">Esc</span> to pause. Everybody gets an award at the end!</li>
         </ul>
       </details>
+    </main>
 
-      <div class="setup-actions">
-        <button id="startBtn" class="btn big green">✈️ Take off!</button>
+    <footer class="sk-dock">
+      <div class="dock-in uk-panel">
+        <div id="dockSum" class="dock-sum"></div>
+        <button id="startBtn" class="uk-btn primary xl shine">Take off!</button>
       </div>
-    </div>
+    </footer>
   </section>
 
   <!-- ============ GAME ============ -->
   <section id="game" class="screen" hidden>
     <canvas id="cv"></canvas>
-    <div id="hudTeam" class="hud-team">
+    <div id="hudTeam" class="hud-team uk-panel">
       <div id="hudStage" class="ht-stage"></div>
       <div class="ht-score"><small>Team score</small><b id="hudScore">0</b></div>
-      <div class="ht-row"><span id="hudCoins">🪙 0</span><span id="hudBombs">💥</span></div>
-      <button id="pauseBtn" class="btn small gray">⏸ Pause <kbd>Esc</kbd></button>
+      <div class="ht-row"><span id="hudCoins" class="ht-pill coin">🪙 0</span><span id="hudBombs" class="ht-pill bomb">💥</span></div>
+      <button id="pauseBtn" class="uk-btn ghost sm">Pause <span class="uk-kbd">Esc</span></button>
     </div>
+    <div id="topBar" class="top-bar"></div>
     <div id="hudPlayers" class="hud-players"></div>
     <div id="banner" class="banner"></div>
     <div id="intro" class="intro" hidden></div>
 
     <div id="pause" class="overlay" hidden>
-      <div class="ov-card">
+      <div class="ov-card uk-panel">
         <div class="ov-icon">⏸️</div>
         <h2>Paused</h2>
-        <p>Take a breather! Press <kbd>Esc</kbd> to keep flying.</p>
+        <p>Take a breather! Press <span class="uk-kbd">Esc</span> to keep flying.</p>
         <div class="ov-btns">
-          <button id="resumeBtn" class="btn big green">▶ Keep flying</button>
+          <button id="resumeBtn" class="uk-btn go lg">▶ Keep flying</button>
           <span id="pauseHostOnly">
-            <button id="restartBtn" class="btn blue">🔁 Restart stage</button>
-            <button id="endBtn" class="btn purple">🏁 End adventure &amp; see awards</button>
+            <button id="restartBtn" class="uk-btn blue">🔁 Restart stage</button>
+            <button id="endBtn" class="uk-btn violet">🏁 End adventure &amp; see awards</button>
           </span>
-          <button id="quitBtn" class="btn gray">⚙️ Back to setup</button>
-          <a class="btn gray" href="../../">🎮 All games</a>
+          <button id="quitBtn" class="uk-btn ghost">⚙️ Back to setup</button>
+          <a class="uk-btn ghost" href="../../">🎮 All games</a>
         </div>
+        <div class="ov-opt"><span class="opt-lbl">Graphics</span><div id="pauseQuality"></div></div>
       </div>
     </div>
 
@@ -94,20 +120,23 @@
     <div id="results" class="overlay" hidden></div>
 
     <div id="lostConn" class="overlay" hidden>
-      <div class="ov-card">
+      <div class="ov-card uk-panel">
         <div class="ov-icon">📡</div>
         <h2>Lost connection</h2>
         <p>We can't reach the host computer anymore.</p>
-        <div class="ov-btns"><a class="btn big blue" href="./">🔁 Back to setup</a></div>
+        <div class="ov-btns"><a class="uk-btn blue lg" href="./">🔁 Back to setup</a></div>
       </div>
     </div>
   </section>
 
+  <script src="../../shared/vendor/gsap/gsap.min.js"></script>
+  <script src="../../shared/ui-kit.js"></script>
   <script src="../../shared/fx.js"></script>
   <script src="../../shared/family.js"></script>
   <script src="../../shared/net.js"></script>
   <script src="stage-data.js"></script>
   <script src="sprites.js"></script>
   <script src="game.js"></script>
+  <script type="module" src="world3d.js"></script>
 </body>
 </html>
