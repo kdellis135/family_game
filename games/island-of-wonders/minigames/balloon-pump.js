@@ -43,11 +43,9 @@
 
     draw(g, st, v) {
       const t = v.t;
-      D.bg(g, '#9fe0ff', '#e9f9ff');
-      for (let i = 0; i < 5; i++) D.emoji(g, '☁️', ((i * 230 + t * 20) % 1100) - 70, 50 + (i % 2) * 50, 60, 0, .8);
-      g.fillStyle = '#7bd44f'; g.fillRect(0, 470, 960, 70);
+      D.scene(g, 'beach', t);
       const left = Math.max(0, TIME - t);
-      D.text(g, `⏱ ${Math.ceil(left)}`, 940, 28, 28, '#23304a', 'right');
+      D.timer(g, left, 480, 26);
 
       const xs = D.cols(st.n, 40, 920);
       xs.forEach((x, i) => {
@@ -61,26 +59,31 @@
         g.beginPath(); g.moveTo(x, 420); g.quadraticCurveTo(x + Math.sin(t * 3 + i) * 12, (420 + by + r) / 2, x, by + r); g.stroke();
         if (!popped) {
           g.save();
+          const bg = g.createRadialGradient(x - r * .35, by - r * .45, r * .1, x, by, r * 1.05);
+          bg.addColorStop(0, '#ffffff'); bg.addColorStop(.18, p.color); bg.addColorStop(1, 'rgba(0,0,40,.55)');
           g.beginPath(); g.ellipse(x, by, r * 0.9, r, 0, 0, Math.PI * 2);
-          g.fillStyle = p.color; g.fill();
-          g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.15)'; g.stroke();
-          g.beginPath(); g.ellipse(x - r * .35, by - r * .4, r * .18, r * .28, -0.5, 0, Math.PI * 2);
-          g.fillStyle = 'rgba(255,255,255,.55)'; g.fill();
+          g.fillStyle = p.color; g.fill(); g.globalAlpha = .55; g.fillStyle = bg; g.fill(); g.globalAlpha = 1;
+          g.beginPath(); g.moveTo(x - 7, by + r + 8); g.lineTo(x + 7, by + r + 8); g.lineTo(x, by + r - 2); g.closePath(); g.fillStyle = p.color; g.fill();
+          g.beginPath(); g.ellipse(x - r * .35, by - r * .4, r * .16, r * .26, -0.5, 0, Math.PI * 2);
+          g.fillStyle = 'rgba(255,255,255,.7)'; g.fill();
           g.restore();
+          if (z > 70) D.glow(g, x, by, r * 1.4, '#ff5a6e', Math.min(.5, (z - 70) / 40));
           if (z > 80) D.emoji(g, '😬', x, by, r * 0.6);
         } else {
           const since = t - st.pop[i];
           if (since < 0.6) D.emoji(g, '💥', x, by, 120 + since * 120);
           D.emoji(g, '🎉', x, 160 + Math.sin(t * 4) * 6, 70);
-          D.text(g, ['1st!', '2nd!', '3rd!', '4th!'][st.place[i]], x, 230, 34, p.color, 'center', '#fff');
+          D.text(g, ['1st!', '2nd!', '3rd!', '4th!'][st.place[i]], x, 230, 34, '#ffffff', 'center', p.color);
         }
         // pump
-        D.rrect(g, x - 18, 410, 36, 50, 8, '#8c97b0');
+        D.shadow(g, x, 462, 70, .3);
+        const pg = g.createLinearGradient(x - 18, 0, x + 18, 0); pg.addColorStop(0, '#6b7899'); pg.addColorStop(.4, '#c9d2ea'); pg.addColorStop(1, '#5b6888');
+        D.rrect(g, x - 18, 410, 36, 50, 8, pg);
         const pressed = st.last[i] >= 0 && st.t - st.last[i] < 0.08;
-        D.rrect(g, x - 4, 380 + (pressed ? 14 : 0), 8, 32, 4, '#5b6888');
-        D.rrect(g, x - 26, 376 + (pressed ? 14 : 0), 52, 10, 5, '#5b6888');
+        D.rrect(g, x - 4, 380 + (pressed ? 14 : 0), 8, 32, 4, '#4a5677');
+        D.rrect(g, x - 26, 376 + (pressed ? 14 : 0), 52, 10, 5, p.color);
         D.avatar(g, p, x, 485, 26, null);
-        if (v.keys[i]) { D.rrect(g, x - 30, 512, 60, 24, 8, '#fff', p.color, 3); D.text(g, v.keys[i], x, 524, 15); }
+        if (v.keys[i]) D.key(g, v.keys[i], x, 524, p.color);
       });
     },
   });

@@ -33,6 +33,10 @@
   }
   const who = pi => { const p = S.players[pi]; return p ? `<b style="color:${p.color}">${p.avatar} ${esc(p.name)}</b>` : ''; };
   const mods = () => (S && S.event && S.event.mods) || {};
+  // the 3D board (board3d.js) when this computer can show it, otherwise the flat SVG map below
+  const B3 = () => (window.Board3D && Board3D.isReady && Board3D.isReady() && document.body.classList.contains('has3d')) ? Board3D : null;
+  const BTN = { green: 'go', blue: 'blue', purple: 'violet', gray: 'ghost', red: 'danger', gold: 'primary' };
+  const btnCls = c => String(c || '').split(/\s+/).map(x => BTN[x] || x).join(' ');
 
   // ------------------------------------------------------------------ map building (once)
   function smooth(pts, close = true) {
@@ -46,7 +50,7 @@
     }
     return d + (close ? 'Z' : '');
   }
-  const ISLAND = [[110, 600], [140, 420], [230, 290], [380, 190], [560, 130], [760, 150], [950, 215], [1120, 200], [1260, 180],
+  const ISLAND = M.coast || [[110, 600], [140, 420], [230, 290], [380, 190], [560, 130], [760, 150], [950, 215], [1120, 200], [1260, 180],
     [1390, 250], [1490, 370], [1565, 520], [1575, 670], [1510, 780], [1390, 830], [1250, 885], [1100, 935], [950, 960],
     [800, 980], [650, 980], [480, 950], [330, 905], [210, 835], [130, 720]];
   const scale = (pts, k, cx = 820, cy = 560) => pts.map(([x, y]) => [Math.round(cx + (x - cx) * k), Math.round(cy + (y - cy) * k)]);
@@ -110,6 +114,13 @@
     built = true;
   }
 
+  // a click on a space (flat map or 3D board): a path choice if one is offered there, otherwise info about it
+  function pick(id, value) {
+    if (!S) return;
+    const P = S.prompt;
+    if (value != null) { if (P && canAct(P)) answer(value); return; }
+    nodeInfo(id);
+  }
   function nodeInfo(id) {
     if (!S) return;
     // arrows (path choices) take priority
@@ -126,8 +137,9 @@
 
   function infoModal(html) {
     const ov = $('#infoModal');
-    ov.innerHTML = `<div class="info-card">${html}<button class="btn small blue" id="infoOk">OK</button></div>`;
-    ov.hidden = false;
+    ov.innerHTML = `<div class="info-card uk-panel">${html}<button class="uk-btn blue" id="infoOk">OK</button></div>`;
+    ov.classList.add('uk-modal');
+    UIKit.openModal(ov);
     const close = () => { ov.hidden = true; };
     ov.querySelector('#infoOk').onclick = close;
     ov.onclick = e => { if (e.target === ov) close(); };
@@ -139,7 +151,8 @@
   function render(state) {
     S = state;
     if (!S) return;
-    if (!built) buildMap();
+    const b3 = B3();
+    if (!b3 && !built) buildMap();
     if (S.gameId !== lastGameId) {      // a new game: forget the old one
       lastGameId = S.gameId;
       $('#players').innerHTML = '';
@@ -148,22 +161,40 @@
     }
     const screen = S.screen === 'results' ? 'results' : 'game';
     $('#setup').hidden = true;
+    document.body.classList.add('playing');
+    document.body.classList.toggle('on-results', screen === 'results');
     $('#game').hidden = screen !== 'game';
     $('#results').hidden = screen !== 'results';
+    if (b3) {
+      setInsets(b3);
+      b3.setMode(screen === 'results' ? 'results' : S.screen === 'mg' ? 'hidden' : 'game');
+      b3.update(S);
+    }
     if (screen === 'results') { MGView.hide(); hidePrompt(); renderResults(); lastScreen = screen; return; }
     lastScreen = screen;
     renderTop();
     renderPlayers();
-    renderMap();
+    if (!b3) { if (!built) buildMap(); renderMap(); }
     renderDock();
     renderLog();
     renderPrompt();
     if (S.screen === 'mg' && S.mg) MGView.show(S); else MGView.hide();
   }
 
+  // tell the 3D camera which parts of the screen the HUD covers, so the action stays in the open part
+  let insetKey = '';
+  function setInsets(b3) {
+    if ($('#game').hidden) return;
+    const sb = $('#sidebar').getBoundingClientRect();
+    const o = { left: Math.round(sb.right * .9), top: 56, bottom: 84, right: 0 };
+    const k = JSON.stringify(o);
+    if (k !== insetKey) { insetKey = k; b3.setInsets(o); }
+  }
+  window.addEventListener('resize', () => { insetKey = ''; const b3 = B3(); if (b3) setInsets(b3); });
+
   function renderTop() {
     const boss = S.round % S.bossEvery === 0;
-    $('#roundChip').innerHTML = `Round <b>${Math.min(S.round, S.maxRounds)}</b>/${S.maxRounds}${boss ? ' <span class="boss-tag">👹 Boss!</span>' : ''}`;
+    $('#roundChip').innerHTML = `<small>Round</small><b>${Math.min(S.round, S.maxRounds)}</b><small>/ ${S.maxRounds}</small>${boss ? ' <span class="boss-tag">👹 Boss</span>' : ''}`;
     $('#roundChip').classList.toggle('last', S.round >= S.maxRounds);
     const ev = S.event;
     $('#eventChip').hidden = !ev;
@@ -190,7 +221,7 @@
     const box = $('#players');
     if (box.children.length !== S.players.length) {
       box.innerHTML = S.players.map((p, i) => `<div class="pcard" id="pcard${i}" style="--pc:${p.color}">
-        <div class="av" style="background:${Family.lighten(p.color, .6)}"><span class="hat"></span><span class="emo">${p.avatar}</span></div>
+        <div class="av uk-badge" style="--c:${p.color}"><span class="hat"></span><span class="emo">${p.avatar}</span></div>
         <div class="nm">${esc(p.name)}</div>
         <div class="nums"><span class="stars"></span><span class="coins"></span></div>
         <div class="items"></div>
@@ -201,8 +232,8 @@
       const el = $('#pcard' + i);
       el.classList.toggle('active', i === S.focus && S.screen !== 'mg');
       el.querySelector('.hat').textContent = p.hat || '';
-      el.querySelector('.stars').innerHTML = `⭐ <b>${p.stars}</b>`;
-      el.querySelector('.coins').innerHTML = `🪙 <b>${p.coins}</b>`;
+      el.querySelector('.stars').innerHTML = `<i class="ic-star"></i><b>${p.stars}</b>`;
+      el.querySelector('.coins').innerHTML = `<i class="ic-coin"></i><b>${p.coins}</b>`;
       const items = p.items.map(id => C.items.find(it => it.id === id)).filter(Boolean);
       el.querySelector('.items').innerHTML = items.map(it => `<span title="${esc(it.name)}: ${esc(it.desc)}">${it.icon}</span>`).join('') +
         Array.from({ length: Math.max(0, C.settings.bagSize - items.length) }, () => '<span class="empty"></span>').join('');
@@ -222,6 +253,8 @@
     f.textContent = (diff > 0 ? '+' : '') + diff + ' ' + icon;
     el.appendChild(f);
     setTimeout(() => f.remove(), 1500);
+    const b3 = B3();
+    if (b3 && S.screen !== 'mg') { b3.float(i, (diff > 0 ? '+' : '') + diff + ' ' + icon, diff > 0 ? 'plus' : 'minus'); return; }
     const tok = document.querySelector(`.token[data-pi="${i}"]`);
     if (tok && S.screen !== 'mg') {
       const g = document.createElement('div');
@@ -315,9 +348,11 @@
 
   function renderDock() {
     const p = S.players[S.focus];
-    if (!p) $('#dockWho').innerHTML = `<span class="dw-av" style="background:#fff3c4">🏝️</span><span><b>Everybody!</b><small>${S.status || ''}</small></span>`;
-    else $('#dockWho').innerHTML = `<span class="dw-av" style="background:${Family.lighten(p.color, .55)}">${p.avatar}</span>
-      <span><b style="color:${p.color}">${esc(p.name)}</b><small>${S.status || ''}</small></span>`;
+    const html = !p ? `<span class="dw-av uk-badge" style="--c:#ffcc3d">🏝️</span><span class="dw-txt"><b>Everybody!</b><small>${S.status || ''}</small></span>`
+      : `<span class="dw-av uk-badge" style="--c:${p.color}">${p.avatar}</span>
+      <span class="dw-txt"><b style="color:${Family.lighten(p.color, .25)}">${esc(p.name)}</b><small>${S.status || ''}</small></span>`;
+    if ($('#dockWho').dataset.h !== html) { $('#dockWho').innerHTML = html; $('#dockWho').dataset.h = html; }
+    $('#dock').classList.toggle('idle', !S.prompt && !S.dice);
     // dice
     const d = S.dice;
     const box = $('#dockDice');
@@ -355,7 +390,8 @@
     const single = btns.length === 1;
     const btnHtml = btns.map((b, k) => {
       const hint = b.key ? (b.key === ' ' ? 'Space' : b.key.toUpperCase()) : (b.primary || single) ? 'Space' : '';
-      return `<button class="btn ${b.cls || ''}" data-k="${k}" ${b.disabled || !mine ? 'disabled' : ''} title="${esc(b.tip || '')}">${b.label}${hint && mine ? `<kbd>${hint}</kbd>` : ''}</button>`;
+      const cls = btnCls(b.cls) || ((b.primary || single) ? 'primary' : '');
+      return `<button class="uk-btn ${cls}" data-k="${k}" ${b.disabled || !mine ? 'disabled' : ''} title="${esc(b.tip || '')}">${b.label}${hint && mine ? `<span class="uk-kbd">${hint}</span>` : ''}</button>`;
     }).join('');
 
     if (P.style === 'dock') {
@@ -367,18 +403,20 @@
       $('#dockBtns').innerHTML = '';
       const card = $('#modalCard');
       card.style.setProperty('--mc', P.color || '#3fa7ff');
-      card.className = 'modal-card' + (P.wide ? ' wide' : '');
-      card.innerHTML = `<div class="m-icon">${P.icon || '✨'}</div><h2>${P.title || ''}</h2>
+      card.className = 'modal-card uk-panel' + (P.wide ? ' wide' : '');
+      card.innerHTML = `<div class="m-glow"></div><div class="m-icon">${P.icon || '✨'}</div><h2>${P.title || ''}</h2>
         <div class="m-body">${P.body || ''}${P.wheel ? wheelHtml(P.wheel) : ''}${P.timer ? timerHtml(P.timer) : ''}</div>
         <div class="m-btns">${btnHtml}</div>${waitTxt}`;
+      const wasHidden = $('#modal').hidden;
       $('#modal').hidden = false;
-      card.classList.remove('pop'); void card.offsetWidth; card.classList.add('pop');
+      if (wasHidden) UIKit.openModal($('#modal'));
+      else { card.classList.remove('pop'); void card.offsetWidth; card.classList.add('pop'); }
       wire(card, P, mine);
       if (P.wheel) spinWheel(card, P.wheel);
       if (P.timer) wireTimer(card, P.timer);
     }
     if (P.delay && mine) {
-      const els = document.querySelectorAll('#modalCard .m-btns .btn, #dockBtns .btn');
+      const els = document.querySelectorAll('#modalCard .m-btns .uk-btn, #dockBtns .uk-btn');
       els.forEach(b => b.classList.add('wait'));
       setTimeout(() => els.forEach(b => b.classList.remove('wait')), (P.delay || 0) / SPEED());
     }
@@ -401,7 +439,7 @@
     if (performance.now() < readyAt) return;
     sentFor = P.id;
     FX.play('click');
-    document.querySelectorAll('#modalCard .m-btns .btn, #dockBtns .btn').forEach(b => b.disabled = true);
+    document.querySelectorAll('#modalCard .m-btns .uk-btn, #dockBtns .uk-btn').forEach(b => b.disabled = true);
     Sync.act(P.id, v);
   }
 
@@ -456,7 +494,7 @@
 
   // countdown timer for real-life challenges (local to each computer)
   function timerHtml(secs) {
-    return `<div class="timer"><button class="btn purple small" data-timer>⏱ Start ${secs}s timer</button><div class="tbar"><i></i></div><b class="tnum">${secs}</b></div>`;
+    return `<div class="timer"><button class="uk-btn violet sm" data-timer>⏱ Start ${secs}s timer</button><div class="tbar"><i></i></div><b class="tnum">${secs}</b></div>`;
   }
   function wireTimer(card, secs) {
     const btn = card.querySelector('[data-timer]');
@@ -479,6 +517,8 @@
   // ------------------------------------------------------------------ effects from the host
   function fx(e) {
     if (!e) return;
+    const b3 = B3();
+    if (b3 && (e.k === 'flash' || e.k === 'burst' || e.k === 'cine')) { b3.fx(e); return; }
     switch (e.k) {
       case 'snd': MG.play(e.n); break;
       case 'confetti': FX.confetti(e.ms || 2000); break;
@@ -505,8 +545,9 @@
   let bannerTimer = null;
   function banner(e) {
     const b = $('#banner');
-    b.innerHTML = `<span class="b-ic" style="background:${e.color ? Family.lighten(e.color, .55) : '#fff3c4'}">${e.icon || '✨'}</span>
-      <span><span class="b-t" style="color:${e.color || 'var(--ink)'}">${e.text}</span>${e.sub ? `<small>${e.sub}</small>` : ''}</span>`;
+    b.style.setProperty('--bc', e.color || '#ffcc3d');
+    b.innerHTML = `<span class="b-ic uk-badge" style="--c:${e.color || '#ffcc3d'}">${e.icon || '✨'}</span>
+      <span class="b-txt"><span class="b-t">${e.text}</span>${e.sub ? `<small>${e.sub}</small>` : ''}</span>`;
     b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
     clearTimeout(bannerTimer);
     bannerTimer = setTimeout(() => b.classList.remove('show'), (e.ms || 1300) / SPEED());
@@ -527,20 +568,33 @@
       }
     });
     $('#teamSummary').innerHTML = F.team;
+    // podium: places 1-3 (ties share a place)
+    // tied players share one step of the podium ("Mum & Leo")
+    const podList = [];
+    F.rows.filter(r => r.place < 3).forEach(r => {
+      const p = S.players[r.pi], e = podList.find(x => x.place === r.place + 1);
+      if (e) { e.name += ' & ' + p.name; e.avatar += p.avatar; e.duo = true; return; }
+      podList.push({ place: r.place + 1, name: p.name, avatar: p.avatar, color: p.color, sub: `⭐ ${r.stars} · 🪙 ${r.coins}` });
+    });
+    UIKit.podium($('#podium'), podList);
+    podList.forEach(e => { if (e.duo) { const b = document.querySelector(`#podium .pd[data-place="${e.place}"] .uk-badge`); if (b) b.classList.add('duo'); } });
     $('#resultList').innerHTML = F.rows.map((r, k) => {
       const p = S.players[r.pi];
       const st = fresh[r.pi];
-      return `<div class="rcard" style="--pc:${p.color}; animation-delay:${k * .15}s">
-        <div class="r-av" style="background:${Family.lighten(p.color, .6)}">${r.place === 0 ? '<span class="crown">👑</span>' : ''}<span class="r-hat">${p.hat || ''}</span>${p.avatar}</div>
-        <div>
-          <div class="r-name" style="color:${p.color}">${esc(p.name)}${p.bot ? ' <small class="cpu">🤖 CPU buddy</small>' : ''}</div>
-          <div class="r-detail">${r.bonus.length ? 'Bonus: ' + r.bonus.map(b => `${b.icon} ${esc(b.name)}`).join(', ') : ''}</div>
-          <div class="awards">${r.awards.map(a => `<div class="award">${a.icon} ${esc(a.title)}<small>${esc(a.desc)}</small></div>`).join('')}</div>
+      return `<div class="rcard uk-panel" style="--pc:${p.color}">
+        <div class="r-place">${['1st', '2nd', '3rd', '4th'][r.place] || ''}</div>
+        <div class="r-av uk-badge" style="--c:${p.color}">${r.place === 0 ? '<span class="crown">👑</span>' : ''}<span class="r-hat">${p.hat || ''}</span>${p.avatar}</div>
+        <div class="r-main">
+          <div class="r-name">${esc(p.name)}${p.bot ? ' <span class="uk-chip cpu">🤖 CPU buddy</span>' : ''}</div>
+          ${r.bonus.length ? `<div class="r-detail">Bonus: ${r.bonus.map(b => `${b.icon} ${esc(b.name)}`).join(', ')}</div>` : ''}
+          <div class="awards">${r.awards.map(a => `<div class="award"><span class="a-ic">${a.icon}</span><span><b>${esc(a.title)}</b><small>${esc(a.desc)}</small></span></div>`).join('')}</div>
           ${st && st.length ? `<div class="new-stamps">📔 New passport stamp${st.length > 1 ? 's' : ''}: ${st.map(s => `<span title="${esc(s.desc)}">${s.icon} ${esc(s.name)}</span>`).join('')}</div>` : ''}
         </div>
-        <div class="r-total"><span class="r-stars">⭐ ${r.stars}</span><small>🪙 ${r.coins}</small></div>
+        <div class="r-total"><span class="r-stars"><i class="ic-star"></i><b data-n="${r.stars}">0</b></span><small><i class="ic-coin"></i>${r.coins}</small></div>
       </div>`;
     }).join('');
+    document.querySelectorAll('#resultList .r-stars b').forEach((b, k) => UIKit.countUp(b, +b.dataset.n, { delay: 1.2 + k * .15 }));
+    UIKit.stagger(document.querySelectorAll('#results .res-head, #resultList .rcard, #results .res-actions'), { each: .12, delay: .9, y: 30 });
     $('#againBtn').hidden = !Sync.isHost;
     $('#againWait').hidden = Sync.isHost;
     FX.play('win');
@@ -552,7 +606,8 @@
     const ov = $('#infoModal');
     ov.innerHTML = `<div class="info-card"><div class="info-ic">📡</div><h3>Lost connection to the host</h3>
       <p>The computer that hosted the game went away. Ask them to host a new room!</p>
-      <a class="btn green" href="${location.pathname}">Back to the start</a></div>`;
+      <a class="uk-btn go" href="${location.pathname}">Back to the start</a></div>`;
+    ov.classList.add('uk-modal');
     ov.hidden = false;
     ov.onclick = null;
   }
@@ -561,6 +616,7 @@
   document.addEventListener('keydown', e => {
     if (/input|textarea|select/i.test(e.target.tagName)) return;
     if (!$('#infoModal').hidden) { if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); const b = $('#infoOk') || $('#infoModal a'); if (b) b.click(); } return; }
+    if (document.querySelector('.passport-ov:not([hidden])')) return;
     if (MGView.key(e, true)) return;
     if (e.repeat) { if (e.key === ' ') e.preventDefault(); return; }
     if (!S || $('#game').hidden) return;
@@ -569,5 +625,5 @@
   });
   document.addEventListener('keyup', e => { MGView.key(e, false); });
 
-  window.UI = { render, fx, lostHost, infoModal, get state() { return S; }, answer };
+  window.UI = { render, fx, lostHost, infoModal, get state() { return S; }, answer, pick, canAct };
 })();

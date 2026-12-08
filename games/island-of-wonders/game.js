@@ -407,6 +407,7 @@
     const boss = S.round % S.bossEvery === 0;
     banner('🌞', `Round ${S.round}${last ? ' — the last one!' : ''}`, '#ff7a59', boss ? '👹 A boss will appear after this round!' : '', 1300);
     snd('whoosh');
+    fx({ k: 'cine', kind: 'round' });           // 3D board: a sweeping look over the island
     sync();
     await sleep(1400);
     snd('card');
@@ -626,7 +627,7 @@
     p.coins -= cost;
     p.stars++;
     cover('stars', 'bought');
-    snd('win'); fx({ k: 'confetti', ms: 2500 });
+    snd('win'); fx({ k: 'confetti', ms: 2500 }); fx({ k: 'cine', kind: 'star', pi: S.players.indexOf(p) });
     banner('⭐', `${esc(p.name)} got a Star!`, '#ffb020', `That makes ${p.stars}!`, 1900);
     log(`⭐ ${pn(p)} got a Star! (${p.stars})`);
     sync();
@@ -1007,6 +1008,7 @@
     S.bossIdx++;
     S.focus = -1;
     snd('bad');
+    fx({ k: 'cine', kind: 'boss', id: boss.id, icon: boss.icon });   // 3D board: the boss rises out of the sea
     banner(boss.icon, `${esc(boss.name)}!`, boss.color, 'BOSS BATTLE', 1500);
     sync();
     await sleep(1600);
@@ -1109,7 +1111,8 @@
       let last = performance.now(), lastB = 0;
       const iv = setInterval(() => {
         const now = performance.now();
-        let rem = Math.min(0.06, (now - last) / 1000) * (IOW.speed || 1);
+        // catch up in small steps if the browser slowed this timer down (e.g. the host's tab is in the background)
+        let rem = Math.min(1, (now - last) / 1000) * (IOW.speed || 1);
         last = now;
         while (rem > 1e-6 && !st.over) {
           const h = Math.min(rem, 1 / 60);

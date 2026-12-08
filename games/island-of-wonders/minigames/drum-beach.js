@@ -64,21 +64,23 @@
 
     draw(g, st, v) {
       const t = v.t;
-      D.bg(g, '#ff9a6b', '#7a4fd6');
-      D.emoji(g, '🌴', 60, 70, 90); D.emoji(g, '🌴', 900, 60, 90);
+      D.scene(g, 'sunset', t);
       // local backing beat (each computer plays its own so it sounds on time)
       const beat = Math.floor((t - 2.2) / BEAT);
       if (t > 1 && t < st.end && (v.local.beat == null || beat > v.local.beat)) { v.local.beat = beat; if (beat >= -4) MG.play(beat % 2 ? 'tick' : 'beat'); }
-      if (t < 2.2) D.text(g, 'Get ready... 🎵', 480, 30, 26, '#fff');
+      if (t < 2.2) D.pill(g, 'Get ready... 🎵', 480, 26, { size: 20 });
       const lanes = D.lanes(st.n, 50, 535);
       lanes.forEach((L, s) => {
         const p = v.players[s];
         const sc = Math.min(1, L.h / 120);
-        D.rrect(g, 10, L.top + 6, 940, L.h - 12, 20, 'rgba(255,255,255,.18)');
+        D.panel(g, 10, L.top + 6, 940, L.h - 12, { bg: 'rgba(20,14,50,.45)', border: 'rgba(255,255,255,.25)', r: 20 });
+        const lg = g.createLinearGradient(HIT_X, 0, 940, 0); lg.addColorStop(0, 'rgba(255,220,160,.25)'); lg.addColorStop(1, 'rgba(255,220,160,0)');
+        g.fillStyle = lg; g.fillRect(HIT_X, L.mid - 2, 800, 4);
         // drum + avatar
         D.avatar(g, p, 60, L.mid, 26 * sc, null);
         const lastHit = Math.max(...st.hitT[s]);
         const bump = t - lastHit < 0.12 ? 1.15 : 1;
+        if (bump > 1) D.glow(g, HIT_X, L.mid, 60 * sc, '#ffd08a', .8);
         D.emoji(g, '🥁', HIT_X, L.mid, 54 * sc * bump);
         g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 3;
         g.beginPath(); g.arc(HIT_X, L.mid, 34 * sc, 0, Math.PI * 2); g.stroke();
@@ -92,11 +94,20 @@
             return;
           }
           if (x < HIT_X - 60 || x > 980) return;
-          D.emoji(g, '🥥', x, L.mid, 36 * sc, 0, h === 0 ? .35 : 1);
+          // a glowing beat gem in the player's colour (faded once it has been missed)
+          const r = 16 * sc, near = Math.max(0, 1 - Math.abs(x - HIT_X) / 120);
+          g.save(); g.globalAlpha = h === 0 ? .3 : 1;
+          if (h !== 0) D.glow(g, x, L.mid, r * (2 + near), p.color, .35 + near * .4);
+          const gr = g.createRadialGradient(x - r * .35, L.mid - r * .4, r * .1, x, L.mid, r);
+          gr.addColorStop(0, '#ffffff'); gr.addColorStop(.35, p.color); gr.addColorStop(1, 'rgba(20,10,40,.9)');
+          g.fillStyle = gr; g.beginPath(); g.arc(x, L.mid, r, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2.5; g.stroke();
+          g.restore();
+          D.text(g, '♪', x, L.mid + 1, 18 * sc, '#ffffff');
         });
         D.text(g, `${st.score[s]}`, 930, L.mid, 26, '#fff', 'right', 'rgba(0,0,0,.25)');
         if (st.combo[s] >= 5) D.text(g, `🔥${st.combo[s]}`, 930, L.mid + 24 * sc, 16, '#ffe066', 'right');
-        if (v.keys[s]) { D.rrect(g, 104, L.mid - 13, 50, 26, 8, '#fff', p.color, 3); D.text(g, v.keys[s], 129, L.mid, 14); }
+        if (v.keys[s]) D.key(g, v.keys[s], 129, L.mid, p.color);
       });
     },
   });

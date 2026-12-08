@@ -62,22 +62,23 @@
 
     draw(g, st, v) {
       const t = v.t;
-      D.bg(g, '#ffd59e', '#ffb36b');
-      D.emoji(g, '🌅', 880, 30, 40);
-      D.text(g, `⏱ ${Math.max(0, Math.ceil(TIME - t))}`, 480, 18, 22, '#23304a');
-      const lanes = D.lanes(st.n, 34, 540);
+      D.bg(g, '#8fd8ff', '#f5c97f');
+      const lanes = D.lanes(st.n, 0, 540);
       lanes.forEach((L, s) => {
         const p = v.players[s];
         const sc = Math.min(1, L.h / 120);
         const ground = L.top + L.h - 14;
-        g.fillStyle = s % 2 ? '#ffe7b0' : '#ffefc4'; g.fillRect(0, L.top, 960, L.h);
-        g.fillStyle = '#ffd27a'; g.fillRect(0, ground, 960, L.top + L.h - ground);
+        g.save(); g.beginPath(); g.rect(0, L.top, 960, L.h); g.clip();
+        D.laneBeach(g, L, t, s);
+        D.palm(g, 905, ground + 4, L.h * .8, t, { lean: -.3 });
+        g.restore();
         // distance marks
         for (let k = 1; k <= 7; k++) { g.fillStyle = 'rgba(160,110,30,.15)'; g.fillRect(X0 + k * 110, ground - 4, 3, 8); }
         const k = Math.min(st.k[s], THROWS - 1);
         const done = st.k[s] >= THROWS;
         const tx = st.targets[k];
         if (!done) {
+          D.shadow(g, tx, ground - 2, 60 * sc, .3);
           D.emoji(g, '🪣', tx, ground - 18 * sc, 44 * sc);
           D.emoji(g, '⭐', tx, ground - 50 * sc, 18 * sc, 0, .5 + .5 * Math.sin(t * 5));
         }
@@ -98,19 +99,22 @@
           const a = Math.min(1, (t - f[0]) / FLIGHT);
           const x = X0 + (f[1] - X0) * a;
           const y = ground - 20 * sc - Math.sin(a * Math.PI) * (L.h * .55);
+          if (a < 1) D.shadow(g, x, ground - 2, 30 * sc * (1 - Math.sin(a * Math.PI) * .5), .25);
           D.emoji(g, '🥥', x, y, 30 * sc, a * 8);
           if (a >= 1) {
-            D.rrect(g, f[1] - 46, ground - 66 * sc - 20, 92, 34, 14, '#fff', p.color, 3);
-            D.text(g, f[2] >= 10 ? 'IN! +10' : `+${f[2]}`, f[1], ground - 66 * sc - 3, 18);
+            if (f[2] >= 10) D.glow(g, f[1], ground - 30 * sc, 60 * sc, '#ffe27a', .7);
+            D.pill(g, f[2] >= 10 ? 'IN! +10' : `+${f[2]}`, f[1], ground - 66 * sc - 3, { size: 17, color: f[2] >= 10 ? '#ffe27a' : '#ffffff' });
           }
         } else if (!done) {
           D.emoji(g, '🥥', X0 - 30, ground - 20 * sc, 24 * sc);
         }
         // score
-        D.text(g, `${st.score[s]} pts`, 940, L.top + 18, 18, '#23304a', 'right');
-        D.text(g, '🥥'.repeat(Math.max(0, THROWS - st.k[s] - (f ? 1 : 0))), 940, L.top + 40, 14, '#23304a', 'right');
-        if (v.keys[s]) { D.rrect(g, 6, L.top + 6, 50, 24, 8, '#fff', p.color, 3); D.text(g, v.keys[s], 31, L.top + 18, 13); }
+        D.panel(g, 770, L.top + 6, 120, 30, { r: 12 });
+        D.text(g, `${st.score[s]} pts`, 830, L.top + 21, 17, '#ffffff');
+        D.text(g, '🥥'.repeat(Math.max(0, THROWS - st.k[s] - (f ? 1 : 0))), 830, L.top + 48, 14, '#23304a');
+        if (v.keys[s]) D.key(g, v.keys[s], 34, L.top + 21, p.color);
       });
+      D.timer(g, TIME - t, 480, 24);
     },
   });
 })();

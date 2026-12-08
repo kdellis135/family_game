@@ -73,24 +73,24 @@
 
     draw(g, st, v) {
       const t = v.t;
-      D.bg(g, '#8fd8ff', '#d9f4ff');
-      D.emoji(g, '☀️', 900, 40, 50);
-      const lanes = D.lanes(st.n, 40, 540);
+      D.bg(g, '#8fd8ff', '#f5c97f');
+      const lanes = D.lanes(st.n, 0, 540);
       lanes.forEach((L, s) => {
         const p = v.players[s];
         const ground = L.top + L.h - 18;
         const scale = Math.min(1, L.h / 125);
-        // sea + sand
-        g.fillStyle = '#4fc3f7'; g.fillRect(0, L.top + L.h * .3, 960, L.h * .3);
-        g.fillStyle = '#ffe3a3'; g.fillRect(0, ground - 4, 960, L.top + L.h - ground + 4);
-        g.fillStyle = 'rgba(0,0,0,.06)'; g.fillRect(0, L.top + L.h - 2, 960, 2);
-        // scrolling shells
-        for (let k = 0; k < 6; k++) D.emoji(g, k % 2 ? '🐚' : '🌴', ((k * 190 - t * 120) % 1140 + 1140) % 1140 - 90, ground - (k % 2 ? 2 : 30 * scale), (k % 2 ? 20 : 46) * scale, 0, .8);
+        // beach: palms scroll by slowly in the back, shells quickly in the front
+        g.save(); g.beginPath(); g.rect(0, L.top, 960, L.h); g.clip();
+        D.laneBeach(g, L, t, s);
+        for (let k = 0; k < 4; k++) D.palm(g, ((k * 300 - t * 50) % 1200 + 1200) % 1200 - 120, L.top + L.h * .64, L.h * .58, t, { lean: .2 });
+        for (let k = 0; k < 6; k++) D.emoji(g, '🐚', ((k * 190 - t * 120) % 1140 + 1140) % 1140 - 90, ground + 2, 18 * scale, 0, .9, { shadow: false });
+        g.restore();
         // crabs
         st.crabs.forEach((c, i) => {
           const x = START_X - (t - c[0]) * c[1];
           if (x < -40 || x > 1000) return;
           const r = st.res[s][i];
+          D.shadow(g, x, ground + 2, 46 * scale, .3);
           D.emoji(g, c[2] ? '🦞' : '🦀', x, ground - 14 * scale, (c[2] ? 50 : 40) * scale, r === 2 ? 0.5 : Math.sin(t * 14 + i) * 0.12, r === 1 ? .6 : 1);
         });
         // runner
@@ -102,12 +102,11 @@
         D.avatar(g, p, RUN_X, ry, 24 * scale, null, { rot: stunned ? Math.sin(t * 20) * 0.5 : (h > 0 ? -0.2 : Math.sin(t * 18) * 0.08) });
         if (stunned) D.emoji(g, '💫', RUN_X + 10, ry - 30 * scale, 26 * scale);
         // label + score
-        D.rrect(g, 8, L.top + 6, 150, 30, 12, 'rgba(255,255,255,.85)');
-        D.text(g, `${p.avatar} ${st.score[s]} 🦀`, 82, L.top + 21, 18);
-        if (v.keys[s]) { D.rrect(g, 60, ground - 30 * scale - 12, 44, 24, 8, '#fff', p.color, 3); D.text(g, v.keys[s], 82, ground - 30 * scale, 14); }
+        D.panel(g, 8, L.top + 6, 130, 30, { r: 12 });
+        D.text(g, `${p.avatar} ${st.score[s]} 🦀`, 73, L.top + 21, 17, '#ffffff');
+        if (v.keys[s]) D.key(g, v.keys[s], 82, ground - 30 * scale, p.color);
       });
-      D.rrect(g, 380, 4, 200, 32, 14, 'rgba(255,255,255,.85)');
-      D.text(g, `⏱ ${Math.max(0, Math.ceil(TIME - t))}`, 480, 21, 22);
+      D.timer(g, TIME - t, 480, 24);
     },
   });
 })();

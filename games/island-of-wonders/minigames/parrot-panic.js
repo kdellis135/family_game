@@ -67,43 +67,44 @@
 
     draw(g, st, v) {
       const t = v.t;
-      D.bg(g, '#7fe0a0', '#1f9e5c');
-      // leaves & vines
-      for (let i = 0; i < 9; i++) D.emoji(g, '🌿', 40 + i * 110, 30 + (i % 2) * 20, 70, (i % 3 - 1) * 0.4);
-      D.emoji(g, '🌴', 60, 300, 140); D.emoji(g, '🌴', 900, 290, 150);
-      // branch
-      g.fillStyle = '#8b5a2b'; D.rrect(g, 300, 250, 360, 22, 11, '#8b5a2b');
+      D.scene(g, 'jungle', t);
+      // the parrot's branch
+      g.save(); g.strokeStyle = '#6b4220'; g.lineWidth = 22; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(250, 268); g.quadraticCurveTo(480, 248, 720, 262); g.stroke();
+      g.strokeStyle = '#8b5a2b'; g.lineWidth = 10; g.beginPath(); g.moveTo(260, 262); g.quadraticCurveTo(480, 242, 710, 256); g.stroke(); g.restore();
+      D.emoji(g, '🍃', 300, 250, 40, -.6); D.emoji(g, '🍃', 690, 246, 36, .5);
       const fired = st.phase !== 'wait';
       const fakeOn = st.phase === 'wait' && st.fake && t >= st.fake && t < st.fake + 0.5;
       const bob = Math.sin(t * 5) * 4;
       const size = fired && st.phase === 'fire' ? 170 + Math.sin(t * 40) * 6 : 140;
+      if (st.phase === 'fire') D.glow(g, 480, 180, 170, '#fff3a0', .6);
       D.emoji(g, '🦜', 480, 185 + bob, size, fakeOn ? Math.sin(t * 30) * 0.2 : 0);
       if (st.phase === 'fire') {
-        D.rrect(g, 560, 70, 300, 90, 40, '#fff', '#ff5d73', 6);
-        D.text(g, 'SQUAWK!', 710, 115, 54, '#ff5d73');
+        D.panel(g, 560, 66, 300, 94, { bg: 'rgba(255,255,255,.96)', border: '#ff5a6e', lw: 5, r: 40 });
+        D.text(g, 'SQUAWK!', 710, 114, 44, '#ff5a6e');
+        for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + t * 3; D.sparkle(g, 480 + Math.cos(a) * 120, 180 + Math.sin(a) * 80, 9, '#ffe27a', .9); }
       } else if (fakeOn) {
-        D.rrect(g, 580, 90, 150, 70, 30, '#fff', '#8c97b0', 4);
-        D.text(g, '...?', 655, 125, 38, '#8c97b0');
+        D.panel(g, 580, 88, 150, 72, { bg: 'rgba(255,255,255,.9)', border: '#8c97b0', lw: 3, r: 30 });
+        D.text(g, '...?', 655, 125, 34, '#8c97b0');
       } else if (st.phase === 'wait') {
-        D.text(g, 'Shhh... wait for it...', 480, 330, 30, '#fff', 'center', 'rgba(0,0,0,.25)');
+        D.pill(g, 'Shhh... wait for it...', 480, 330, { size: 22 });
       }
-      D.text(g, `Round ${st.round + 1} / ${ROUNDS}`, 20, 24, 24, '#fff', 'left', 'rgba(0,0,0,.25)');
+      D.pill(g, `Round ${st.round + 1} / ${ROUNDS}`, 92, 30, { size: 18 });
 
       const xs = D.cols(st.n, 60, 900);
       xs.forEach((x, i) => {
         const p = v.players[i];
         const dizzy = st.early[i] && (st.phase === 'wait' || (fired && st.fired != null && t < st.fired + 0.45 && st.react[i] == null));
         const jump = st.react[i] != null && st.phase === 'fire' ? -10 : 0;
-        D.avatar(g, p, x, 430 + jump, 46, v.keys[i], { rot: dizzy ? Math.sin(t * 12) * 0.4 : 0 });
+        D.avatar(g, p, x, 418 + jump, 46, v.keys[i], { rot: dizzy ? Math.sin(t * 12) * 0.4 : 0 });
         if (dizzy) D.emoji(g, '💫', x + Math.cos(t * 8) * 30, 370 + Math.sin(t * 8) * 8, 34);
         if (st.react[i] != null) {
           const medal = st.phase === 'show' && st.place && st.place[i] != null ? ['🥇', '🥈', '🥉', '🎖️'][st.place[i]] : '';
-          D.rrect(g, x - 70, 340, 140, 40, 16, '#fff');
-          D.text(g, `${medal} ${st.react[i].toFixed(2)}s`, x, 360, 22);
+          D.pill(g, `${medal} ${st.react[i].toFixed(2)}s`, x, 346, { size: 20 });
         } else if (st.phase === 'show') {
-          D.text(g, 'zzz', x, 360, 22, '#fff');
+          D.pill(g, 'zzz', x, 346, { size: 18, color: '#b8bfe6' });
         }
-        D.text(g, `${st.pts[i]} ⭐`, x, 520, 22, '#fff', 'center', 'rgba(0,0,0,.3)');
+        D.pill(g, `${st.pts[i]} ⭐`, x, 522, { size: 16, color: '#ffe27a' });
       });
     },
   });

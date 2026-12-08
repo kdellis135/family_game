@@ -11,6 +11,7 @@
 (function () {
   const $ = s => document.querySelector(s);
   const C = window.CONTENT;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const params = new URLSearchParams(location.search);
   IOW.speed = +params.get('speed') || 1;
   IOW.autoplay = params.get('auto') === '1';
@@ -28,8 +29,8 @@
   function renderLengths() {
     const box = $('#lengths');
     box.innerHTML = C.settings.roundOptions.map(o => `
-      <button class="len-btn ${o.id === length ? 'sel' : ''}" data-id="${o.id}">${o.label}
-        <small>${o.rounds} rounds · ~${o.mins} min · 👹 every ${o.bossEvery}</small></button>`).join('');
+      <button class="uk-card len-btn ${o.id === length ? 'is-selected' : ''}" data-id="${o.id}"><b>${o.label}</b>
+        <small>${o.rounds} rounds · ~${o.mins} min</small><small class="boss">👹 boss every ${o.bossEvery}</small></button>`).join('');
     box.querySelectorAll('.len-btn').forEach(b => b.onclick = () => {
       length = b.dataset.id;
       localStorage.setItem('familyGame.islandOfWonders.length', length);
@@ -59,10 +60,9 @@
       : n === 0 && humans === 1 ? 'Just you? Every mini-game becomes a 🎯 solo challenge with a goal to beat!'
       : `${humans} player${humans > 1 ? 's' : ''}${n ? ` + ${n} ${n > 1 ? 'buddies' : 'buddy'}` : ''} = ${humans + n} on the island`;
     box.innerHTML = `
-      <div class="bud-row">${[0, 1, 2, 3].map(k => `<button class="len-btn bud-n ${k === n ? 'sel' : ''}" data-n="${k}" ${k > max ? 'disabled' : ''}>
-        ${k ? C.buddies.slice(0, k).map(b => b.avatar).join('') : '🚫'}<small>${k === 0 ? 'none' : k + (k > 1 ? ' buddies' : ' buddy')}</small></button>`).join('')}</div>
-      <div class="bud-row"><span class="bud-lbl">Buddy skill:</span>
-        ${[['easy', '🐣 Easy'], ['normal', '🦁 Normal']].map(([id, l]) => `<button class="len-btn bud-lv ${buddyPrefs.level === id ? 'sel' : ''}" data-lv="${id}">${l}</button>`).join('')}</div>
+      <div class="bud-row"><div class="uk-seg bud-seg">${[0, 1, 2, 3].map(k => `<button class="bud-n" data-n="${k}" aria-pressed="${k === n}" ${k > max ? 'disabled' : ''}>
+        <span class="bud-av">${k ? C.buddies.slice(0, k).map(b => b.avatar).join('') : '–'}</span><small>${k === 0 ? 'none' : k}</small></button>`).join('')}</div>
+      <div class="uk-seg">${[['easy', '🐣 Easy'], ['normal', '🦁 Normal']].map(([id, l]) => `<button class="bud-lv" data-lv="${id}" aria-pressed="${buddyPrefs.level === id}">${l}</button>`).join('')}</div></div>
       <p class="bud-hint">${hint}</p>`;
     box.querySelectorAll('.bud-n').forEach(b => b.onclick = () => {
       buddyPrefs[buddyCtx()] = +b.dataset.n; saveBuddies(); FX.play('click'); renderBuddies();
@@ -78,7 +78,7 @@
     const cb = $('#continueBtn');
     cb.hidden = !saved || mode !== 'local';
     if (saved) {
-      cb.innerHTML = `▶ Continue saved game <small>(round ${Math.min(saved.round, saved.maxRounds)}/${saved.maxRounds} · ${saved.players.map(p => p.avatar + (p.bot ? '🤖' : '')).join(' ')})</small>`;
+      cb.innerHTML = `▶ Continue <small>round ${Math.min(saved.round, saved.maxRounds)}/${saved.maxRounds} · ${saved.players.map(p => p.avatar).join('')}</small>`;
       cb.onclick = () => { FX.play('buy'); Sync.start(Game.handlers); Game.continueGame(saved); };
     }
   }
@@ -87,6 +87,8 @@
     FX.play('buy');
     $('#setup').hidden = true;
     $('#game').hidden = false;
+    document.body.classList.add('playing');
+    if (window.Board3D && Board3D.isReady && Board3D.isReady()) Board3D.setMode('game');
     if (isHost) {
       Sync.start(Game.handlers);
       Game.newGame(players, settings);
@@ -110,11 +112,70 @@
   // the roster editor has no change event here, so redraw the buddy picker after any click in the lobby
   ['click', 'change', 'input'].forEach(ev => $('#lobby').addEventListener(ev, () => setTimeout(renderBuddies, 0)));
   renderBuddies();
+
+  // ------------------------------------------------------------------ our own big Start button (proxies the lobby's)
+  function syncStartButton() {
+    if ($('#setup').hidden) return;
+    const btn = $('#startBtn');
+    const real = document.querySelector('#lobby [data-start]');
+    let label = 'Start the adventure', dis = false;
+    if (lobbyMode === 'join') { label = Net.role === 'client' ? 'Waiting for the host…' : 'Join a room first'; dis = true; }
+    else if (!real) { label = 'Create a room first'; dis = true; }
+    else dis = real.disabled;
+    if (btn.dataset.label !== label) { btn.dataset.label = label; btn.querySelector('span').textContent = label; }
+    btn.disabled = dis;
+    const humans = lobbyMode === 'local' ? humansHere() : null;
+    const L = C.settings.roundOptions.find(o => o.id === length) || C.settings.roundOptions[0];
+    $('#dockSum').innerHTML = `<b>${esc(L.label)}</b><small>${L.rounds} rounds · ~${L.mins} min${humans != null ? ` · ${humans} player${humans > 1 ? 's' : ''}${buddyCount() ? ` + ${buddyCount()} 🤖` : ''}` : ''}</small>`;
+  }
+  $('#startBtn').onclick = () => { const real = document.querySelector('#lobby [data-start]'); if (real && !real.disabled) real.click(); };
+  setInterval(syncStartButton, 250);
+  syncStartButton();
+
+  // ------------------------------------------------------------------ the 3D island (board3d.js is an ES module, it loads after this file)
+  const QLBL = { auto: 'Auto', high: 'High', medium: 'Medium', low: 'Low' };
+  function qualityPicker(el) {
+    if (!window.Board3D) { el.innerHTML = '<small class="opt-hint">3D off</small>'; return; }
+    UIKit.seg(el, ['auto', 'high', 'medium', 'low'], Board3D.quality().pref, v => { Board3D.setQuality(v); FX.play('click'); }, v => QLBL[v]);
+  }
+  let boardTried = false;
+  function startBoard() {
+    if (boardTried || !window.Board3D) return;
+    boardTried = true;
+    const ok = Board3D.init($('#stage3d'));
+    document.body.classList.toggle('has3d', !!ok);
+    document.body.classList.toggle('no3d', !ok);
+    if (!ok) { $('#qualityPicker').innerHTML = '<small class="opt-hint">3D graphics are not available on this computer, so the island is drawn flat.</small>'; $('#qualityHint').hidden = true; return; }
+    Board3D.setMode($('#setup').hidden ? 'game' : 'setup');
+    Board3D.onPick((node, value) => UI.pick(node, value));
+    qualityPicker($('#qualityPicker'));
+    Board3D.ready.then(() => { document.body.classList.add('b3-ready'); if (UI.state) UI.render(UI.state); }).catch(e => { console.warn('[island] 3D failed', e); document.body.classList.remove('has3d'); document.body.classList.add('no3d'); });
+  }
+  if (window.Board3D) startBoard(); else window.addEventListener('board3d-loaded', startBoard);
+  // module failed to load (e.g. opened as a file): use the flat map
+  window.addEventListener('load', () => setTimeout(() => { if (!window.Board3D) { document.body.classList.add('no3d'); $('#qualityPicker').innerHTML = '<small class="opt-hint">3D needs a web server (see the README). Using the flat map.</small>'; $('#qualityHint').hidden = true; } }, 1500));
+
+  $('#gfxBtn').innerHTML = UIKit.icon('gear');
+  $('#gfxBtn').onclick = () => {
+    UI.infoModal(`<div class="info-ic">⚙️</div><h3>Graphics</h3><p>Lower settings run smoother on older computers.</p><div id="gfxSeg" class="gfx-seg"></div>
+      <p class="hint" id="gfxStats"></p>`);
+    qualityPicker($('#gfxSeg'));
+    const q = window.Board3D && Board3D.quality();
+    if (q) $('#gfxStats').textContent = `Now: ${QLBL[q.level] || q.level} · ${q.fps} fps`;
+  };
+  $('#mapBtn').onclick = () => { if (window.Board3D && Board3D.isReady()) { const on = Board3D.toggleMap(); $('#mapBtn').classList.toggle('on', on); FX.play('click'); } };
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'm' && e.key !== 'M') return;
+    if (/input|textarea|select/i.test(e.target.tagName) || $('#game').hidden || !$('#mg').hidden) return;
+    $('#mapBtn').click();
+  });
+  UIKit.stagger(document.querySelectorAll('#setup .iw-head, #setup .iw-step, #setup .how, #setup .iw-dock'), { each: .08, y: 24 });
+
   $('#passportBtn').onclick = () => Passport.open();
   $('#helpBtn').onclick = () => UI.infoModal($('#howTpl').innerHTML);
   $('#quitBtn').onclick = () => {
     UI.infoModal(`<div class="info-ic">🏁</div><h3>Finish the game?</h3><p>The game ends after this turn, then the Bonus Stars and awards!</p>
-      <button class="btn green" id="finishYes">Yes, finish after this turn</button>`);
+      <button class="uk-btn go" id="finishYes">Yes, finish after this turn</button>`);
     $('#finishYes').onclick = () => { $('#infoModal').hidden = true; Game.finishNow(); };
   };
   $('#againBtn').onclick = () => { FX.play('buy'); Game.again(); };

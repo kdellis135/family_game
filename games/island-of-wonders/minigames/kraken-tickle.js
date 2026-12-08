@@ -57,24 +57,22 @@
     draw(g, st, v) {
       const t = v.t;
       const mood = 1 - st.grumpy / st.max;
-      D.bg(g, '#3b2a7a', '#1b6fa8');
-      for (let i = 0; i < 20; i++) D.emoji(g, '✨', (i * 97) % 960, (i * 53) % 120, 10, 0, .3 + .3 * Math.sin(t * 2 + i));
+      D.scene(g, 'night', t);
       // kraken
       const kx = 480, ky = 150 + Math.sin(t * 1.5) * 8;
       g.save(); g.globalAlpha = 1;
+      D.glow(g, kx, ky, 170, mood > .6 ? '#ff9fd8' : '#9b59d0', .45);
       D.emoji(g, '🐙', kx, ky, 190 + (st.win ? Math.sin(t * 10) * 10 : 0), Math.sin(t) * 0.05);
       g.restore();
       D.emoji(g, mood > .8 ? '😆' : mood > .5 ? '🙂' : mood > .25 ? '😐' : '😠', kx + 95, ky - 60, 54);
       if (t - Math.max(...st.tickT) < 0.6) D.text(g, 'hee hee!', kx - 140, ky - 70, 34, '#ff9fd8', 'center', '#3b2a7a');
       // grumpy meter
-      D.rrect(g, 230, 12, 500, 34, 17, 'rgba(255,255,255,.9)');
-      D.bar(g, 280, 20, 440, 18, st.grumpy / st.max, '#ff5d73', '#ffe3ea');
+      D.panel(g, 230, 10, 500, 38);
+      D.bar(g, 280, 19, 436, 20, st.grumpy / st.max, '#ff5a6e');
       D.text(g, '😠', 255, 29, 22);
-      D.text(g, `⏱ ${Math.max(0, Math.ceil(TIME - t))}`, 940, 30, 24, '#fff', 'right');
-      D.text(g, 'TEAM BOSS', 20, 30, 20, '#ffe066', 'left');
-      // sea
-      g.fillStyle = 'rgba(20,90,170,.85)'; g.fillRect(0, 300, 960, 240);
-      for (let i = 0; i < 10; i++) { g.fillStyle = 'rgba(255,255,255,.2)'; g.beginPath(); g.ellipse((i * 110 + t * 30) % 1000 - 20, 310 + (i % 3) * 14, 40, 5, 0, 0, Math.PI * 2); g.fill(); }
+      D.timer(g, TIME - t, 890, 30);
+      D.pill(g, 'TEAM BOSS', 86, 30, { size: 16, color: '#ffe27a' });
+      D.sea(g, 300, t, { light: '#2f6fc0', deep: '#0f2a6a' });
       const xs = D.cols(st.n, 40, 920);
       xs.forEach((x, s) => {
         const p = v.players[s];
@@ -94,10 +92,11 @@
         }
         if (t - st.splashT[s] < 0.3) D.emoji(g, '💦', x, 340, 34);
         // boat + player
-        D.emoji(g, '🛶', x, 450, 80);
+        D.shadow(g, x, 478, 110, .35);
+        D.sprite(g, 'boat-row', x, 448, 120);
         D.avatar(g, p, x, 420, 24, null);
-        D.text(g, `${st.tickles[s]} 💕`, x + 62, 452, 18, '#fff', 'left');
-        if (v.keys[s]) { D.rrect(g, x - 28, 506, 56, 26, 8, '#fff', p.color, 3); D.text(g, v.keys[s], x, 519, 14); }
+        D.pill(g, `${st.tickles[s]} 💕`, x + 88, 452, { size: 16 });
+        if (v.keys[s]) D.key(g, v.keys[s], x, 519, p.color);
       });
     },
   });

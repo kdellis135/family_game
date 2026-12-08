@@ -68,6 +68,8 @@
       clearInterval(countTimer);
       seq = -1; phase = ''; live = null; def = null;
       releaseAll();
+      // the kit's FINISH! / 3-2-1 message must not linger over the board
+      document.querySelectorAll('.uk-count .msg, .uk-count .num, .uk-count .ring').forEach(n => { if (window.gsap) gsap.killTweensOf(n); n.remove(); });
     },
 
     /** keydown/keyup while a mini-game is on screen. Returns true if handled. */
@@ -109,18 +111,18 @@
   function begin(m) {
     seq = m.seq; def = MiniGames.byId[m.id]; live = null; lastFx = 0; local = {}; phase = ''; down = {}; botDown = {};
     try { preview = def.init({ n: m.slots.length, players: ctxPlayers(), mode: m.mode, boss: !!m.boss }); preview.t = 0; } catch (e) { preview = null; }
-    const tag = m.boss ? `👹 BOSS: ${esc(m.boss.name)}` : m.mode === 'duel' ? '⚔️ DUEL' : m.mode === 'solo' ? '🎯 SOLO CHALLENGE' : def.kind === 'coop' ? '🤝 TEAM GAME' : '🎉 EVERYONE PLAYS';
+    const tag = m.boss ? `👹 BOSS · ${esc(m.boss.name)}` : m.mode === 'duel' ? '⚔️ DUEL' : m.mode === 'solo' ? '🎯 SOLO CHALLENGE' : def.kind === 'coop' ? '🤝 TEAM GAME' : '🎉 EVERYONE PLAYS';
     $('#mgTitle').innerHTML = `<span class="mg-ic">${def.icon}</span> ${esc(def.name)} <span class="mg-tag">${tag}</span>`;
     const ctl = { tap: '👆 TAP', mash: '👊 MASH', hold: '✊ HOLD & LET GO' }[def.control] || '';
     $('#mgIntro').innerHTML = `
       <div class="mgi-card">
-        <div class="mgi-icon">${m.boss ? m.boss.icon : def.icon}</div>
+        <div class="mgi-icon${m.boss ? ' boss' : ''}">${m.boss ? m.boss.icon : def.icon}</div>
         <h2>${esc(def.name)}</h2>
         <div class="mgi-tag">${tag} · ${ctl}</div>
         <p class="mgi-how">${esc(def.howto)}</p>
         ${m.mode === 'solo' && m.goal ? `<p class="mgi-goal">🎯 Your goal: <b>${esc(m.goal)}</b></p>` : ''}
         <div class="mg-chips"></div>
-        <p class="mgi-hint">Press <b>your key</b> to practice and get ready!</p>
+        <p class="mgi-hint">Press <b>your key</b> to practise and get ready!</p>
         <div class="mgi-timer"><i></i></div>
       </div>`;
     renderLegend();
@@ -161,7 +163,12 @@
     }
     if (ph === 'count') {
       let n = 3;
-      const show = (txt, cls) => { count.hidden = false; count.innerHTML = `<span class="${cls || ''}">${txt}</span>`; };
+      // the shared UI kit's big 3-2-1-GO! (falls back to the plain one inside the stage)
+      const COLS = { 3: '#3fb6ff', 2: '#9a6bff', 1: '#ff5a6e' };
+      const show = (txt, cls) => {
+        if (window.UIKit) { UIKit.countdownStep(String(txt), cls === 'go' ? { go: true } : { color: COLS[txt] }); return; }
+        count.hidden = false; count.innerHTML = `<span class="${cls || ''}">${txt}</span>`;
+      };
       show(n); MG.play('tick');
       const step = 700 / (window.IOW ? IOW.speed : 1);
       countTimer = setInterval(() => {
@@ -172,7 +179,8 @@
       }, step);
       down = {};
     } else if (ph === 'done') {
-      count.hidden = false; count.innerHTML = '<span class="go">FINISH!</span>';
+      if (window.UIKit) UIKit.bigMessage('FINISH!', { color: '#1a9c58', ms: 1300 / ((window.IOW && IOW.speed) || 1), top: '38%' });
+      else { count.hidden = false; count.innerHTML = '<span class="go">FINISH!</span>'; }
       FX.play('whoosh');
       releaseAll();
     } else if (ph === 'play') {

@@ -1,0 +1,17 @@
+Island of Wonders 3D models
+===========================
+
+All models are by Kenney (www.kenney.nl), CC0 1.0 Universal (public domain), see License.txt.
+
+  models/island.glb   (~0.9 MB, 74 models, no textures)
+    Nature Kit      palms, jungle trees, bushes, ferns, grass, bamboo, flowers, mushrooms, lily pads, rocks,
+                    stones, the stone head statue, obelisk, campfire, tent, canoe, log, stump, sign
+    Pirate Kit      pirate ship, shipwreck, small ship, rowing boat, barrels, crates, treasure chest, cannon,
+                    pirate flag, dock, watch tower, pirate tower, hut, pirate palm, sandy rocks
+    Castle Kit      the sky castle parts (names starting with "c-": towers, keep, walls, gate, flags)
+    Platformer Kit  coin, jewel, heart, arrow, flag, mushroom ("mushroom-pl"), key
+
+The original models were "baked" for the web: each model was merged into one mesh, its colour texture was turned
+into per-vertex colours and it was scaled to board size. The names inside the file are the names board3d.js uses.
+The island ground, sea, spaces, paths, pawns, dice and the Star are made in code (board3d.js), not from models.
+The mini-games draw small pictures of some of these models (MGArt sprites, rendered when the island loads).

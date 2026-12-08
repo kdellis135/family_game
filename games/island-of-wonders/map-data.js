@@ -102,7 +102,15 @@ window.MAP_DATA = {
     t5:  { x: 1210, y: 520, type: 'event',  area: 'lagoon', next: ['p2'] },
   },
 
+  // The island's shape (the 3D board grows its beach, hills and sea from this): a closed loop of [x, y] points.
+  coast: [[110, 600], [140, 420], [230, 290], [380, 190], [560, 130], [760, 150], [950, 215], [1120, 200], [1260, 180],
+    [1390, 250], [1490, 370], [1565, 520], [1575, 670], [1510, 780], [1390, 830], [1250, 885], [1100, 935], [950, 960],
+    [800, 980], [650, 980], [480, 950], [330, 905], [210, 835], [130, 720]],
+  // Mermaid Lagoon: the shallow water inside the island where the secret sandbar path appears at Low Tide.
+  lagoon: [[560, 790], [700, 660], [900, 590], [1120, 520], [1270, 470], [1290, 560], [1140, 650], [940, 720], [740, 800], [600, 850]],
+
   // Pictures sprinkled on the map (pure decoration). size is in map units.
+  // In 3D: 🌋 is the volcano, 🏰 the sky castle, 🌴 🗿 ⛵ 🏴‍☠️ 💎 🍄 ☁️ 🌈 become models, animals become little animated pictures.
   decorations: [
     { icon: '🌋', x: 600, y: 360, size: 150 },
     { icon: '🔥', x: 590, y: 270, size: 40 },

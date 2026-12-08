@@ -5,74 +5,106 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Island of Wonders · Family Game Night</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏝️</text></svg>">
+  <link rel="preload" href="../../shared/fonts/unbounded-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../../shared/fonts/rubik-latin-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../../shared/base.css">
+  <link rel="stylesheet" href="../../shared/ui-kit.css">
   <link rel="stylesheet" href="style.css">
+  <!-- 3D library (vendored copy, see shared/vendor). Needs a web server: python -m http.server -->
+  <script type="importmap">
+    { "imports": { "three": "../../shared/vendor/three/three.module.min.js", "three/addons/": "../../shared/vendor/three/addons/" } }
+  </script>
 </head>
-<body>
-  <div class="sea"><div class="wave w1"></div><div class="wave w2"></div></div>
+<body class="uk iow">
+  <!-- the 3D island (board3d.js) lives behind every screen -->
+  <div id="stage3d" class="b3-host" aria-hidden="true"></div>
+  <div class="iw-backdrop" aria-hidden="true"></div>
 
   <!-- ============ SETUP ============ -->
   <section id="setup" class="screen">
-    <div class="setup-card">
-      <a href="../../" class="back-link">← All games</a>
-      <button id="passportBtn" class="passport-link" title="Stamps, hats and records">📔 Passport</button>
-      <div class="setup-title">
-        <div class="island-emoji">🏝️</div>
-        <h1>Island of Wonders</h1>
-        <p>Race around a magical island, grab the ⭐ Stars, and play crazy mini-games together!</p>
-        <div class="feature-row">
-          <span>⭐ Collect stars</span><span>🎮 9 mini-games</span><span>🎒 Magic items</span><span>👹 Team bosses</span><span>🌐 Play online</span>
+    <header class="iw-head">
+      <a href="../../" class="uk-btn ghost sm back">← All games</a>
+      <button id="passportBtn" class="uk-btn ghost sm pp-open" title="Stamps, hats and records">📔 Passport</button>
+      <div class="iw-logo">
+        <span class="kicker">Family Game Night</span>
+        <h1 class="uk-title">Island of <span class="wonders">Wonders</span></h1>
+        <div class="uk-rainbow-rule"></div>
+      </div>
+      <p class="tagline">Race around a magical island, grab the Stars and play crazy mini-games together!</p>
+      <div class="feature-row">
+        <span class="uk-chip" style="--c:#ffcc3d">⭐ Collect stars</span><span class="uk-chip" style="--c:#ff70cf">🎮 9 mini-games</span>
+        <span class="uk-chip" style="--c:#9a6bff">🎒 Magic items</span><span class="uk-chip" style="--c:#ff5a6e">👹 Team bosses</span>
+        <span class="uk-chip" style="--c:#3fb6ff">🌐 Play online</span>
+      </div>
+    </header>
+
+    <main class="iw-steps">
+      <section class="uk-panel iw-step">
+        <h2 class="uk-step"><i>1</i> Who's playing?</h2>
+        <div id="lobby"></div>
+      </section>
+
+      <section id="settingsBox" class="uk-panel iw-step">
+        <h2 class="uk-step"><i>2</i> Plan the adventure</h2>
+        <div class="opt-block">
+          <span class="opt-lbl">How long?</span>
+          <div id="lengths" class="lengths"></div>
         </div>
-      </div>
+        <div class="opt-block">
+          <span class="opt-lbl">🤖 Island buddies <small>friendly computer players</small></span>
+          <div id="buddies" class="buddies"></div>
+        </div>
+        <div class="opt-block row">
+          <span class="opt-lbl">Graphics</span>
+          <div id="qualityPicker"></div>
+          <small id="qualityHint" class="opt-hint">Auto picks the best look your computer can run smoothly.</small>
+        </div>
+      </section>
 
-      <div id="settingsBox">
-        <h3>How long?</h3>
-        <div id="lengths" class="lengths"></div>
-        <h3>🤖 Island buddies <small>(friendly computer players)</small></h3>
-        <div id="buddies" class="buddies"></div>
-      </div>
-
-      <div id="lobby"></div>
-
-      <details class="how">
+      <details class="uk-panel how">
         <summary>📜 How to play</summary>
         <div class="how-body" id="howBody"></div>
       </details>
+    </main>
 
-      <div class="setup-actions">
-        <button id="continueBtn" class="btn big blue" hidden>▶ Continue saved game</button>
+    <footer class="iw-dock">
+      <div class="dock-in uk-panel">
+        <div id="dockSum" class="dock-sum"></div>
+        <button id="continueBtn" class="uk-btn blue" hidden></button>
+        <button id="startBtn" class="uk-btn primary xl shine"><span>Start the adventure</span> <b class="arrow">›</b></button>
       </div>
-    </div>
+    </footer>
   </section>
 
   <!-- ============ GAME ============ -->
   <section id="game" class="screen" hidden>
     <header id="topbar">
-      <a class="btn small gray" href="../../" title="Back to all games">←</a>
-      <div id="roundChip" class="chip"></div>
-      <div id="eventChip" class="chip event" hidden></div>
-      <div id="wonderChip" class="chip wonder"></div>
+      <a class="uk-btn ghost sm icon" href="../../" title="Back to all games">←</a>
+      <div id="roundChip" class="hud-chip"></div>
+      <div id="eventChip" class="hud-chip event" hidden></div>
       <div class="grow"></div>
-      <div id="netChip" class="chip" hidden></div>
-      <button id="helpBtn" class="btn small blue" title="How to play">❔</button>
-      <button id="quitBtn" class="btn small gray" title="Finish the game after this turn">🏁 Finish</button>
+      <div id="wonderChip" class="hud-chip wonder"></div>
+      <div id="netChip" class="hud-chip" hidden></div>
+      <button id="mapBtn" class="uk-btn ghost sm" title="See the whole island (M)">🗺️ <span class="lbl">Island</span></button>
+      <button id="gfxBtn" class="uk-btn ghost sm icon" title="Graphics"></button>
+      <button id="helpBtn" class="uk-btn ghost sm icon" title="How to play">?</button>
+      <button id="quitBtn" class="uk-btn ghost sm" title="Finish the game after this turn">🏁 <span class="lbl">Finish</span></button>
     </header>
-    <div id="main">
-      <aside id="sidebar">
-        <div id="players"></div>
-        <ul id="log"></ul>
-      </aside>
-      <div id="mapCol">
-        <div id="mapWrap">
-          <svg id="mapSvg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg>
-          <div id="mapLayer"></div>
-        </div>
-        <div id="dock">
-          <div id="dockWho"></div>
-          <div id="dockDice"></div>
-          <div id="dockBtns"></div>
-        </div>
+    <aside id="sidebar">
+      <div id="players"></div>
+      <ul id="log"></ul>
+    </aside>
+    <!-- flat map: only used when this computer can't show 3D -->
+    <div id="mapCol">
+      <div id="mapWrap">
+        <svg id="mapSvg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg>
+        <div id="mapLayer"></div>
       </div>
+    </div>
+    <div id="dock" class="uk-panel">
+      <div id="dockWho"></div>
+      <div id="dockDice"></div>
+      <div id="dockBtns"></div>
     </div>
   </section>
 
@@ -89,20 +121,25 @@
 
   <!-- ============ RESULTS ============ -->
   <section id="results" class="screen" hidden>
-    <div class="results-card">
-      <h1>🎊 Adventure Complete! 🎊</h1>
-      <p id="teamSummary" class="team-summary"></p>
+    <div class="results-wrap">
+      <header class="res-head">
+        <span class="kicker">Island of Wonders</span>
+        <h1 class="uk-title">Adventure <span class="wonders">complete!</span></h1>
+        <div class="uk-rainbow-rule"></div>
+        <p id="teamSummary" class="team-summary"></p>
+      </header>
+      <div id="podium" class="res-podium"></div>
       <div id="resultList" class="result-list"></div>
-      <div class="setup-actions">
-        <button id="againBtn" class="btn big green">🔁 Play again</button>
+      <div class="res-actions">
+        <button id="againBtn" class="uk-btn primary lg shine">🔁 Play again</button>
         <p id="againWait" class="lobby-hint" hidden>The host can start a new game.</p>
-        <a class="btn big blue" href="./">🏝️ Back to the start</a>
-        <a class="btn big gray" href="../../">🎮 All games</a>
+        <a class="uk-btn blue lg" href="./">🏝️ Back to the start</a>
+        <a class="uk-btn ghost lg" href="../../">🎮 All games</a>
       </div>
     </div>
   </section>
 
-  <div id="modal" class="modal" hidden><div id="modalCard" class="modal-card"></div></div>
+  <div id="modal" class="modal" hidden><div id="modalCard" class="modal-card uk-panel"></div></div>
   <div id="infoModal" class="modal info" hidden></div>
   <div id="banner"></div>
 
@@ -115,17 +152,21 @@
       <li>🎮 After every round: a <b>mini-game</b> for everyone! Each player has ONE key: alone at a computer = <kbd>Space</kbd> or mouse. Sharing a keyboard: <kbd>Q</kbd> <kbd>P</kbd> (2 players), <kbd>Q</kbd> <kbd>V</kbd> <kbd>P</kbd> (3), <kbd>Q</kbd> <kbd>V</kbd> <kbd>P</kbd> <kbd>↑</kbd> (4).</li>
       <li>🌈 Every round has an <b>island event</b> that changes the rules. 👹 Every few rounds a <b>boss</b> appears: beat it together!</li>
       <li>🪙 Blue +3 · 💥 Red −3 · ❓ Island Card · 🛒 Shop · 🎯 Challenge · ⚔️ Duel · 🍀 Lucky · 🌀 Whirlpool · 🎁 Chest · 🕳️ Tunnel · 🚀 Rocket · ⛲ Wishing Well · 🛠️ Wonder Workshop</li>
+      <li>🗺️ Press <kbd>M</kbd> (or the Island button) to see the whole island. Drag the board to look around, scroll to zoom, double-click to reset.</li>
       <li>🤖 Playing alone or want more friends? Add up to 3 <b>Island Buddies</b> (computer players) on the start screen. Pick <b>Easy</b> or <b>Normal</b>. With nobody else, mini-games become 🎯 solo challenges with a goal to beat.</li>
       <li>🧚 Out of coins or behind? The Island Fairy always helps. Everybody gets an award at the end, and stamps in their 📔 Passport!</li>
     </ul>
   </template>
 
+  <script src="../../shared/vendor/gsap/gsap.min.js"></script>
   <script src="../../shared/fx.js"></script>
   <script src="../../shared/family.js"></script>
   <script src="../../shared/net.js"></script>
+  <script src="../../shared/ui-kit.js"></script>
   <script src="content-data.js"></script>
   <script src="map-data.js"></script>
   <script src="minigames/registry.js"></script>
+  <script src="minigames/art.js"></script>
   <!-- ➕ Add new mini-games here (one file each) -->
   <script src="minigames/parrot-panic.js"></script>
   <script src="minigames/balloon-pump.js"></script>
@@ -143,5 +184,7 @@
   <script src="game.js"></script>
   <script src="main.js"></script>
   <script>document.getElementById('howBody').innerHTML = document.getElementById('howTpl').innerHTML.replace(/<div class="info-ic">.*?<\/div><h3>.*?<\/h3>/, '');</script>
+  <!-- the 3D board (needs a web server; without 3D the game falls back to the flat map) -->
+  <script type="module" src="board3d.js"></script>
 </body>
 </html>

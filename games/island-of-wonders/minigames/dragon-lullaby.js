@@ -51,24 +51,22 @@
 
     draw(g, st, v) {
       const t = v.t;
-      D.bg(g, '#120b3a', '#4a2a7a');
-      for (let i = 0; i < 40; i++) D.emoji(g, i % 7 ? '✦' : '⭐', (i * 131) % 960, (i * 71) % 260, i % 7 ? 10 : 16, 0, .4 + .4 * Math.sin(t * 2 + i));
-      // volcano
-      g.fillStyle = '#5a3a2a';
-      g.beginPath(); g.moveTo(180, 340); g.lineTo(400, 120); g.lineTo(560, 120); g.lineTo(780, 340); g.closePath(); g.fill();
-      g.fillStyle = '#ff7a3d'; g.beginPath(); g.ellipse(480, 122, 80, 14, 0, 0, Math.PI * 2); g.fill();
+      D.scene(g, 'volcano', t);
+      for (let i = 0; i < 16; i++) D.sparkle(g, (i * 131) % 960, (i * 71) % 220, 3, '#ffffff', .3 + .5 * Math.sin(t * 2 + i));
       // dragon
       const sl = st.sleep / 100;
       const dx = 480, dy = 210 + Math.sin(t * (2 - sl * 1.5)) * 6;
+      D.glow(g, dx, dy, 150, sl > .6 ? '#7a6cff' : '#ff7a3d', .4);
       D.emoji(g, '🐉', dx, dy, 170, sl * 0.35);
       D.emoji(g, sl > .8 ? '😴' : sl > .5 ? '😪' : sl > .2 ? '😑' : '😤', dx + 100, dy - 70, 50);
       for (let k = 0; k < Math.floor(sl * 4); k++) D.text(g, 'z', dx + 120 + k * 22 + Math.sin(t * 2 + k) * 4, dy - 100 - k * 22, 18 + k * 6, '#cfe6ff');
       // sleep meter
-      D.rrect(g, 230, 10, 500, 34, 17, 'rgba(255,255,255,.9)');
-      D.bar(g, 280, 18, 440, 18, sl, '#7a6cff', '#e8e3ff');
+      D.panel(g, 230, 8, 500, 38);
+      D.bar(g, 280, 17, 436, 20, sl, '#9a6bff');
       D.text(g, '💤', 255, 27, 22);
-      D.text(g, `⏱ ${Math.max(0, Math.ceil(TIME - t))}`, 940, 28, 24, '#fff', 'right');
-      D.text(g, 'TEAM BOSS', 20, 28, 20, '#ffe066', 'left');
+      D.timer(g, TIME - t, 890, 28);
+      D.pill(g, 'TEAM BOSS', 86, 28, { size: 16, color: '#ffe27a' });
+      D.panel(g, 20, 342, 920, 196, { bg: 'rgba(10,8,30,.55)', r: 22 });
       // bars
       const lanes = D.lanes(st.n, 350, 535);
       lanes.forEach((L, s) => {
@@ -85,7 +83,7 @@
         const na = t - st.noteT[s];
         if (na < 1.2) D.emoji(g, '🎵', x0 + z * w + (dx - x0 - z * w) * na / 1.2, y - na / 1.2 * (y - dy), 28);
         if (na < 0.6) D.text(g, st.perfect[s] ? 'Perfect!' : 'Nice!', x0 + w + 40, y, 16, '#7dffb0');
-        if (v.keys[s]) { D.rrect(g, 104, y - 12, 40, 24, 8, '#fff', p.color, 3); D.text(g, v.keys[s], 124, y, 12); }
+        if (v.keys[s]) D.key(g, v.keys[s], 124, y, p.color);
       });
     },
   });

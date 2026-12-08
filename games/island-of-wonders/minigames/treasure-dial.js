@@ -51,9 +51,8 @@
 
     draw(g, st, v) {
       const t = v.t;
-      D.bg(g, '#1f6fc2', '#0b3f7a');
-      for (let i = 0; i < 30; i++) D.emoji(g, '✨', (i * 137) % 960, (i * 89) % 200, 12, 0, .35 + .3 * Math.sin(t * 2 + i));
-      D.text(g, `Round ${st.round + 1} / ${ROUNDS}`, 20, 26, 24, '#fff', 'left');
+      D.scene(g, 'cove', t);
+      D.pill(g, `Round ${st.round + 1} / ${ROUNDS}`, 92, 28, { size: 18 });
       const xs = D.cols(st.n, 20, 940);
       const R = Math.min(110, (920 / st.n) / 2 - 18);
       xs.forEach((x, s) => {
@@ -61,8 +60,12 @@
         const cy = 270;
         // dial body
         g.save();
-        g.beginPath(); g.arc(x, cy, R + 14, 0, Math.PI * 2); g.fillStyle = '#8b5a2b'; g.fill();
-        g.beginPath(); g.arc(x, cy, R, 0, Math.PI * 2); g.fillStyle = '#fff6dc'; g.fill();
+        g.shadowColor = 'rgba(0,0,20,.5)'; g.shadowBlur = 24; g.shadowOffsetY = 10;
+        const rim = g.createLinearGradient(0, cy - R - 14, 0, cy + R + 14); rim.addColorStop(0, '#ffd86a'); rim.addColorStop(.5, '#c98a1c'); rim.addColorStop(1, '#7a4a10');
+        g.beginPath(); g.arc(x, cy, R + 14, 0, Math.PI * 2); g.fillStyle = rim; g.fill();
+        g.shadowColor = 'transparent';
+        const face = g.createRadialGradient(x - R * .3, cy - R * .3, R * .1, x, cy, R); face.addColorStop(0, '#fffaf0'); face.addColorStop(1, '#efdcb0');
+        g.beginPath(); g.arc(x, cy, R, 0, Math.PI * 2); g.fillStyle = face; g.fill();
         // gold zone (angles: 0 = up, clockwise)
         const toRad = a => (a - 90) * Math.PI / 180;
         g.beginPath(); g.moveTo(x, cy);
@@ -76,7 +79,8 @@
           g.strokeStyle = '#c9a66b'; g.lineWidth = 3;
           g.beginPath(); g.moveTo(x + Math.cos(a) * R * .85, cy + Math.sin(a) * R * .85); g.lineTo(x + Math.cos(a) * R, cy + Math.sin(a) * R); g.stroke();
         }
-        D.emoji(g, '💎', x + Math.cos(toRad(st.target)) * (R + 30), cy + Math.sin(toRad(st.target)) * (R + 30), 26);
+        D.glow(g, x + Math.cos(toRad(st.target)) * (R + 30), cy + Math.sin(toRad(st.target)) * (R + 30), 30, '#9fe8ff', .5 + .3 * Math.sin(t * 4));
+        D.sprite(g, 'jewel', x + Math.cos(toRad(st.target)) * (R + 30), cy + Math.sin(toRad(st.target)) * (R + 30), 40);
         // needle
         const a = st.stop[s] != null ? st.stop[s] : (st.phase === 'spin' && t >= st.rs ? angle(st, s, t) : st.a0[s]);
         g.strokeStyle = p.color; g.lineWidth = 8; g.lineCap = 'round';
@@ -87,11 +91,13 @@
         if (st.stop[s] != null || st.phase === 'show') {
           const pts = st.pts[s] || 0;
           const msg = pts >= 120 ? 'PERFECT!' : pts >= 80 ? 'Great!' : pts >= 40 ? 'Good' : pts > 0 ? 'Close!' : 'Oops!';
-          D.rrect(g, x - 70, cy - 22, 140, 44, 18, 'rgba(255,255,255,.92)', p.color, 3);
-          D.text(g, `${msg} +${pts}`, x, cy, 20, '#23304a');
+          if (pts >= 120) D.glow(g, x, cy, R, '#ffe27a', .7);
+          D.panel(g, x - 72, cy - 22, 144, 44, { border: p.color, lw: 3 });
+          D.text(g, `${msg} +${pts}`, x, cy + 1, 19, pts >= 80 ? '#ffe27a' : '#ffffff');
         }
-        D.text(g, `${st.score[s]} pts`, x, 445, 24, '#fff');
-        if (v.keys[s]) { D.rrect(g, x - 34, 470, 68, 30, 10, '#fff', p.color, 3); D.text(g, v.keys[s], x, 485, 17); }
+        D.sprite(g, 'chest', x, 452, 64);
+        D.pill(g, `${st.score[s]} pts`, x, 500, { size: 18, color: '#ffe27a' });
+        if (v.keys[s]) D.key(g, v.keys[s], x + 70, 500, p.color);
       });
     },
   });

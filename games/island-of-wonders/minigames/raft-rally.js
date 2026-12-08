@@ -41,16 +41,22 @@
       const t = v.t;
       const frac = st.prog / st.goal;
       const storm = Math.min(1, t / TIME);
-      D.bg(g, st.boss ? '#5b6888' : '#7fd3ff', st.boss ? '#9aa6c6' : '#d8f3ff');
+      D.scene(g, 'sea', t, { storm: st.boss ? .8 : storm * .5 });
       // storm cloud chasing from the left
-      const sx = -40 + storm * 260;
-      D.emoji(g, '⛈️', sx, 110, 150 + storm * 40);
-      for (let i = 0; i < 12; i++) { g.strokeStyle = 'rgba(80,120,200,.5)'; g.lineWidth = 2; const rx = sx - 60 + (i * 17) % 130, ry = 170 + ((t * 300 + i * 40) % 160); g.beginPath(); g.moveTo(rx, ry); g.lineTo(rx - 6, ry + 14); g.stroke(); }
-      // island on the right gets closer
+      const sx = -40 + storm * 260, cw = 230 + storm * 60;
+      for (let i = 0; i < 26; i++) { g.strokeStyle = 'rgba(150,180,230,.45)'; g.lineWidth = 2; const rx = sx - 110 + (i * 37) % 230, ry = 150 + ((t * 320 + i * 53) % 190); g.beginPath(); g.moveTo(rx, ry); g.lineTo(rx - 7, ry + 16); g.stroke(); }
+      const flash = Math.sin(t * 2.3) > .97;
+      if (flash) { g.strokeStyle = '#fff6a8'; g.lineWidth = 4; g.beginPath(); g.moveTo(sx + 10, 140); g.lineTo(sx - 12, 200); g.lineTo(sx + 6, 205); g.lineTo(sx - 18, 270); g.stroke(); }
+      D.cloud(g, sx - 40, 120, cw, .95, '#4a5578');
+      D.cloud(g, sx + 30, 95, cw * .8, .95, flash ? '#8a96c0' : '#5d6990');
+      // the island on the right gets closer
       const ix = 1080 - frac * 260;
-      D.emoji(g, '🏝️', ix, 300, 210);
-      // sea
-      g.fillStyle = '#2b9df0'; g.fillRect(0, 330, 960, 210);
+      g.fillStyle = '#e9c784'; g.beginPath(); g.ellipse(ix, 336, 170, 34, 0, Math.PI, 0); g.fill();
+      g.fillStyle = '#5fbf5a'; g.beginPath(); g.ellipse(ix + 10, 322, 120, 26, 0, Math.PI, 0); g.fill();
+      D.palm(g, ix - 50, 326, 150, t, { lean: -.25 });
+      D.palm(g, ix + 40, 320, 120, t, { lean: .3 });
+      D.sprite(g, 'hut', ix + 100, 300, 70);
+      D.sea(g, 330, t, { light: '#47c6ee', deep: '#135fb8' });
       const speed = 60 + frac * 20 + (t - Math.max(...st.last) < 0.3 ? 160 : 0);
       v.local.wx = (v.local.wx || 0) + speed * (1 / 60);
       for (let r = 0; r < 4; r++) for (let i = 0; i < 9; i++) {
@@ -60,8 +66,11 @@
       }
       // raft
       const rx = 300 + frac * 120, ry = 380 + Math.sin(t * 3) * 5;
-      D.rrect(g, rx - 170, ry, 340, 34, 12, '#a0703c', '#7a5229', 4);
-      for (let k = 0; k < 6; k++) { g.fillStyle = '#8b5a2b'; g.fillRect(rx - 165 + k * 56, ry + 4, 4, 26); }
+      D.shadow(g, rx, ry + 38, 380, .35);
+      const wood = g.createLinearGradient(0, ry, 0, ry + 34); wood.addColorStop(0, '#d39a5a'); wood.addColorStop(1, '#7a5229');
+      D.rrect(g, rx - 170, ry, 340, 34, 12, wood, '#5e3d1e', 4);
+      for (let k = 0; k < 6; k++) { g.fillStyle = 'rgba(70,40,15,.55)'; g.fillRect(rx - 165 + k * 56, ry + 4, 4, 26); }
+      g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(rx - 160, ry + 3, 320, 3);
       const xs = D.cols(st.n, rx - 160, rx + 160);
       xs.forEach((x, s) => {
         const p = v.players[s];
@@ -72,16 +81,16 @@
         g.beginPath(); g.moveTo(x, ry - 4); g.lineTo(x - Math.cos(a) * 70, ry + Math.sin(a) * 60); g.stroke();
         D.avatar(g, p, x, ry - 26, 24, null, { rot: rowing ? -0.15 : 0 });
         if (rowing) D.emoji(g, '💦', x - 70, ry + 58, 24);
-        if (v.keys[s]) { D.rrect(g, x - 26, ry + 44, 52, 24, 8, '#fff', p.color, 3); D.text(g, v.keys[s], x, ry + 56, 13); }
+        if (v.keys[s]) D.key(g, v.keys[s], x, ry + 56, p.color);
       });
       if (t - st.syncT < 0.5) D.text(g, 'SYNC! ×1.5', rx, ry - 90 - (t - st.syncT) * 40, 30, '#ffe066', 'center', '#23304a');
       // progress bar
-      D.rrect(g, 160, 16, 640, 40, 20, 'rgba(255,255,255,.85)');
-      D.bar(g, 170, 24, 620, 24, frac, '#2ecc71', '#e3e8f2');
-      D.emoji(g, '🛶', 170 + 620 * frac, 36, 30);
-      D.emoji(g, '🏝️', 820, 36, 30);
-      D.text(g, `⏱ ${Math.max(0, Math.ceil(TIME - t))}`, 940, 36, 24, '#fff', 'right', 'rgba(0,0,0,.3)');
-      D.text(g, 'TEAM GAME', 20, 36, 20, '#fff', 'left', 'rgba(0,0,0,.3)');
+      D.panel(g, 160, 14, 640, 44);
+      D.bar(g, 172, 26, 616, 20, frac, '#3ee08b');
+      D.emoji(g, '🛶', 172 + 616 * frac, 36, 30);
+      D.emoji(g, '🏝️', 822, 36, 30);
+      D.timer(g, TIME - t, 890, 36);
+      D.pill(g, 'TEAM GAME', 82, 36, { size: 16, color: '#ffe27a' });
     },
   });
 })();
