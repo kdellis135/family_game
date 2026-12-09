@@ -14,8 +14,8 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as A from './actors3d.js';
+import * as SC from './scenery3d.js';
 
 const D = window.SKY_DATA, SP = window.SkySprites;
 const FW = D.field.w, FH = D.field.h, TAU = Math.PI * 2;
@@ -26,74 +26,73 @@ const rnd = (seed) => { let s = (seed * 9301 + 49297) % 233280 || 1; return () =
 
 // =====================================================================================================
 //  WORLDS: the scenery under each stage (keyed by stage id in stage-data.js; unknown ids use 'sunny').
+//    The land, sea, clouds and space themselves are drawn by scenery3d.js; this table picks the look.
 //    haze        colour of the air far below (fog + background).  fog: [near, far] distance from the camera
-//    ground      { kind: 'fields' | 'sea' | 'city' | 'candy' | null, depth }  a scrolling textured floor
-//    props       models from assets/models/world.glb standing on the ground:
-//                { models: [...names], count, size: [min, max] height, depth, islands: n (sea stages: n islands
-//                  with the props on them), spin: true (tumble in space) }
-//    clouds      puffy 3D cloud layers { depth, count, color, size: [min, max] }
-//    speed       how fast the world scrolls (1 = normal)
+//    hemi, sun   sky light [sky colour, ground colour, strength] and sunlight [colour, strength]
+//    ground      { kind: 'fields' | 'city' | 'candy' | 'sea' | null, depth }  streamed land (never repeats)
+//    water       sea colours { deep, mid, shallow, sand, sky, sunDir }
+//    decks       cloud decks { depth, scale (size of the cloud shapes), cover (0..1: higher = fewer clouds),
+//                soft, opacity, lit, shade (sunny and shaded side), side (how see-through the deck is over
+//                the middle of the field, 1 = not at all), shadow: true (this deck casts the shadows) }
+//    shadows     how dark the cloud shadows are on the ground (0..1)
+//    macro       [brightness variation, fine grain, warm patches] of the land texture
+//    lift        [glow of the warm lights painted on the land (city lights at night), overall glow]
+//    props       moving models from assets/models/world.glb (boats, things tumbling in space):
+//                { models: [...names], count, size: [min, max] height, depth, sail: true (boats with wakes),
+//                  spin: true (tumble in space), clumps: n, tint }
 //    weather     'rain' | 'sprinkles' | 'sparkles' | 'snow' | null (from the stage theme if left out)
-//    space       true: stars, nebulas and planets instead of a ground
+//    lightning   true: lightning glows inside the clouds now and then (decoration only)
+//    space       true: nebula, Milky Way, stars and planets instead of a ground (spaceLook: colours)
 // =====================================================================================================
 export const WORLDS = {
   sunny: {
-    haze: '#a9dcff', fog: [1700, 3600], hemi: ['#ffffff', '#7da882', 1.35], sun: ['#fff0d0', 2.3],
+    haze: '#a9cbe6', fog: [1500, 3900], hemi: ['#f2f7ff', '#6c8a58', 1.25], sun: ['#fff0d2', 2.5],
     ground: { kind: 'fields', depth: 760 },
-    props: [
-      { models: ['r-tree', 'r-tree-oak', 'r-pine', 'r-bush', 'r-tree'], count: 240, size: [26, 46], depth: 760, clumps: 24, tint: '#b8e89c' },
-      { models: ['b-a', 'b-b', 'b-c', 'b-e'], count: 14, size: [40, 60], depth: 760, clumps: 5 },
+    decks: [
+      { depth: 540, scale: 3600, cover: .6, soft: .14, opacity: .96, lit: '#ffffff', shade: '#a3b5ca', shadow: true },
+      { depth: 300, scale: 2600, cover: .68, soft: .12, opacity: .9, side: .35, lit: '#ffffff', shade: '#b3c2d4' },
     ],
-    clouds: [
-      { depth: 470, count: 12, color: '#ffffff', size: [90, 170] },
-      { depth: 220, count: 6, color: '#ffffff', size: [70, 120] },
-    ],
+    shadows: .42, macro: [.1, .05, .5],
   },
   storm: {
-    haze: '#3a3f66', fog: [1400, 3200], hemi: ['#b8c0ff', '#2a2c48', 1.35], sun: ['#c8ccff', 1.4],
+    haze: '#2b3050', fog: [1800, 4300], hemi: ['#a4aee0', '#1c1f36', 1.2], sun: ['#aab4ee', 1.1],
     ground: { kind: 'city', depth: 900 },
-    props: [
-      { models: ['sky-a', 'sky-b', 'sky-c', 'sky-d', 'sky-e'], count: 52, size: [160, 300], depth: 900, grid: 150 },
-      { models: ['b-a', 'b-b', 'b-c', 'b-d', 'b-f', 'b-g', 'b-h'], count: 68, size: [60, 110], depth: 900, grid: 150, parity: 1 },
+    decks: [
+      { depth: 640, scale: 3400, cover: .6, soft: .2, opacity: .9, lit: '#4d567c', shade: '#1a1e33', shadow: true },
+      { depth: 300, scale: 2400, cover: .66, soft: .16, opacity: .8, side: .3, lit: '#5a6390', shade: '#22263f' },
     ],
-    clouds: [
-      { depth: 520, count: 14, color: '#4b5080', size: [120, 220] },
-      { depth: 260, count: 9, color: '#6a6f9e', size: [90, 170] },
-      { depth: 120, count: 4, color: '#8a8fbf', size: [70, 120] },
-    ],
+    shadows: .35, lightning: true, macro: [.08, .05, 0], lift: [2.2, .05],
   },
   ocean: {
-    haze: '#7fd0f0', fog: [1500, 3300], hemi: ['#ffffff', '#2a7fa8', 1.6], sun: ['#fff4dc', 2.3],
+    haze: '#9fd5ef', fog: [1500, 3800], hemi: ['#ffffff', '#3d86a8', 1.4], sun: ['#fff4dc', 2.4],
     ground: { kind: 'sea', depth: 760 },
+    water: { deep: '#0f5584', mid: '#1a7cad', shallow: '#3ccbc6', sand: '#e8d6a0', sky: '#cdeeff' },
     props: [
-      { models: ['r-palm', 'r-palm-lush', 'r-palm', 'r-bush'], count: 40, size: [40, 64], depth: 760, islands: 7 },
-      { models: ['boat-sail', 'boat-speed', 'boat-fish', 'buoy'], count: 16, size: [40, 70], depth: 760, sail: true },
-      { models: ['ship-cargo', 'liner'], count: 4, size: [150, 190], depth: 760, sail: true },
+      { models: ['boat-sail', 'boat-speed', 'boat-fish', 'buoy'], count: 14, size: [40, 70], depth: 760, sail: true },
+      { models: ['ship-cargo', 'liner'], count: 3, size: [150, 190], depth: 760, sail: true },
     ],
-    clouds: [
-      { depth: 380, count: 7, color: '#ffffff', size: [90, 160] },
+    decks: [
+      { depth: 470, scale: 3600, cover: .65, soft: .13, opacity: .9, side: .6, lit: '#f6fbff', shade: '#a6bdd2', shadow: true },
+      { depth: 250, scale: 2500, cover: .7, soft: .12, opacity: .85, side: .3, lit: '#ffffff', shade: '#b8cadb' },
     ],
+    shadows: .32,
   },
   candy: {
-    haze: '#f6c6e6', fog: [1700, 3600], hemi: ['#fff4fb', '#b98bd8', 1.35], sun: ['#fff0f6', 2.1],
+    haze: '#f3cde6', fog: [1700, 3900], hemi: ['#fff6fb', '#c08fd8', 1.3], sun: ['#fff2f6', 2.2],
     ground: { kind: 'candy', depth: 760 },
-    props: [
-      { models: ['r-lollipop', 'r-candy-cane', 'r-candy-cane-green', 'r-ice-cream', 'r-popsicle', 'r-cupcake', 'r-sundae', 'r-cake', 'r-strawberry', 'r-cherries', 'r-donut', 'r-donut-choc'],
-        count: 70, size: [40, 78], depth: 760, clumps: 12, tint: '#e9dcef' },
+    decks: [
+      { depth: 500, scale: 3400, cover: .6, soft: .16, opacity: .92, lit: '#fff2f9', shade: '#e2a6cf', shadow: true },
+      { depth: 270, scale: 2500, cover: .68, soft: .14, opacity: .85, side: .35, lit: '#f4f7ff', shade: '#b6c1ee' },
     ],
-    clouds: [
-      { depth: 450, count: 10, color: '#ffd6ec', size: [90, 160] },
-      { depth: 230, count: 6, color: '#d6ecff', size: [70, 130] },
-    ],
+    shadows: .25, macro: [.05, .03, 0],
   },
   space: {
     haze: '#0a0d2a', fog: [1400, 4200], hemi: ['#c9d6ff', '#2a1a5e', 1.2], sun: ['#ffffff', 2.4],
     space: true,
     props: [
-      { models: ['r-meteor', 'r-moon-rocks', 'r-meteor'], count: 12, size: [36, 64], depth: 950, spin: true, tint: '#6a72a0' },
+      { models: ['r-meteor', 'r-moon-rocks', 'r-meteor'], count: 14, size: [36, 64], depth: 950, spin: true, tint: '#6a72a0' },
       { models: ['station', 'satellite', 'r-rocket-ship', 'r-ufo-ship'], count: 5, size: [100, 160], depth: 1100, spin: true, tint: '#a8b0d8' },
     ],
-    clouds: [],
   },
 };
 const WORLD_SPEED = 46;             // base scroll speed (units per second) of the ground
@@ -225,104 +224,28 @@ function partAtlas() {
   return PART_TEX;
 }
 
-// ground textures (tile = 1024 world units)
-function groundTex(kind, seed) {
-  const r = rnd(seed);
-  const S = 512;
-  return canvasTex(S, S, (g) => {
-    const dots = (n, cols, rmin, rmax, a = 1) => { for (let i = 0; i < n; i++) { g.globalAlpha = a; g.fillStyle = cols[i % cols.length]; const x = r() * S, y = r() * S, rr = rmin + r() * (rmax - rmin); for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { g.beginPath(); g.arc(x + ox, y + oy, rr, 0, TAU); g.fill(); } } g.globalAlpha = 1; };
-    if (kind === 'fields') {
-      g.fillStyle = '#7dbf6e'; g.fillRect(0, 0, S, S);
-      const cols = ['#9ad486', '#86c877', '#b9dc8c', '#d8d48c', '#74b866', '#a8d991', '#c9e39d', '#e2cf8e'];
-      // irregular patchwork: split rows into fields of random width
-      let y = 0;
-      while (y < S) {
-        const h = Math.min(S - y, 50 + r() * 70); let x = 0;
-        while (x < S) {
-          const w = Math.min(S - x, 50 + r() * 110);
-          g.fillStyle = cols[Math.floor(r() * cols.length)]; g.fillRect(x + 2, y + 2, w - 4, h - 4);
-          g.strokeStyle = 'rgba(255,255,255,.13)'; g.lineWidth = 1.5; g.beginPath();
-          if (r() < .5) for (let k = 6; k < w - 4; k += 7) { g.moveTo(x + k, y + 4); g.lineTo(x + k, y + h - 4); }
-          else for (let k = 6; k < h - 4; k += 7) { g.moveTo(x + 4, y + k); g.lineTo(x + w - 4, y + k); }
-          g.stroke();
-          // hedges: little dark green dots along the edge
-          g.fillStyle = 'rgba(60,120,60,.55)'; for (let k = 0; k < w; k += 6) { g.beginPath(); g.arc(x + k, y + 1, 2.2, 0, TAU); g.fill(); }
-          x += w;
-        }
-        y += h;
-      }
-      g.strokeStyle = '#efe2b6'; g.lineWidth = 5; g.beginPath(); g.moveTo(S * .62, 0); g.bezierCurveTo(S * .5, S * .3, S * .75, S * .7, S * .62, S); g.stroke();
-      g.strokeStyle = '#5aa6d8'; g.lineWidth = 8; g.beginPath(); g.moveTo(0, S * .3); g.bezierCurveTo(S * .3, S * .1, S * .6, S * .6, S, S * .3); g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.stroke();
-      dots(30, ['#5ea85a', '#4f9a52'], 3, 7, .6);
-    } else if (kind === 'sea') {
-      const gr = g.createLinearGradient(0, 0, S, S); gr.addColorStop(0, '#2aa0d8'); gr.addColorStop(.5, '#36b2e2'); gr.addColorStop(1, '#2aa0d8');
-      g.fillStyle = gr; g.fillRect(0, 0, S, S);
-      dots(30, ['#4fc3ea', '#2394cc'], 30, 80, .25);
-      g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineCap = 'round';
-      for (let i = 0; i < 90; i++) {
-        const x = r() * S, y = r() * S, w = 8 + r() * 18; g.lineWidth = 1.5 + r() * 2;
-        g.beginPath(); g.moveTo(x - w, y); g.quadraticCurveTo(x - w / 2, y - 5, x, y); g.quadraticCurveTo(x + w / 2, y + 5, x + w, y); g.stroke();
-      }
-    } else if (kind === 'city') {
-      g.fillStyle = '#272a44'; g.fillRect(0, 0, S, S);
-      const n = 4, cw = S / n;
-      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-        g.fillStyle = (i + j) % 3 ? '#353a5c' : '#2f4a4a'; g.fillRect(i * cw + 14, j * cw + 14, cw - 28, cw - 28);
-      }
-      g.strokeStyle = 'rgba(255,214,120,.45)'; g.lineWidth = 2; g.setLineDash([10, 12]);
-      for (let i = 0; i <= n; i++) { g.beginPath(); g.moveTo(i * cw, 0); g.lineTo(i * cw, S); g.stroke(); g.beginPath(); g.moveTo(0, i * cw); g.lineTo(S, i * cw); g.stroke(); }
-      g.setLineDash([]);
-      dots(80, ['#ffd27a', '#9fd8ff'], 1.2, 2.4, .7);
-    } else if (kind === 'candy') {
-      g.fillStyle = '#f7c4e0'; g.fillRect(0, 0, S, S);
-      dots(26, ['#fbd6ea', '#e9b8f0', '#cfe6ff', '#fff0f8'], 30, 70, .7);
-      g.lineWidth = 10; g.lineCap = 'round';
-      const sc = ['#ff8ec7', '#fff', '#8fd0ff', '#fff'];
-      for (let i = 0; i < 8; i++) { g.strokeStyle = sc[i % 4]; g.globalAlpha = .35; g.beginPath(); const y = i * S / 8 + 20; g.moveTo(0, y); for (let x = 0; x <= S; x += 32) g.lineTo(x, y + Math.sin(x / S * TAU * 2 + i) * 10); g.stroke(); }
-      g.globalAlpha = 1;
-      dots(60, ['#ff5d9e', '#3fa7ff', '#ffd23f', '#2ecc71', '#a66bff'], 2, 4, .5);
-    }
-  }, { repeat: true });
-}
-
 // =====================================================================================================
 //  WORLD (scenery for one stage)
 // =====================================================================================================
-const LIT = () => new THREE.MeshLambertMaterial({ vertexColors: true });
-let CLOUD_GEOS = null;
-function cloudGeos() {
-  if (CLOUD_GEOS) return CLOUD_GEOS;
-  CLOUD_GEOS = [0, 1, 2].map(v => {
-    const r = rnd(11 + v * 7), parts = [];
-    const n = 9 + v * 2;
-    for (let i = 0; i < n; i++) {
-      const a = r() * TAU, d = Math.sqrt(r()) * .6, rr = .3 + r() * .28;
-      const g = new THREE.SphereGeometry(rr, 12, 9);
-      g.translate(Math.cos(a) * d * 1.4, Math.sin(a) * d * .8, (r() - .2) * .25);
-      parts.push(g);
+let WAKE = null;
+/** a boat's foamy V-shaped wake: points along +x (the boat's heading), 3 long, apex near the bow */
+function wake() {
+  if (WAKE) return WAKE;
+  const tex = canvasTex(256, 112, (g, w, h) => {
+    const ax = 236, ay = h / 2;
+    for (let i = 0; i < 2; i++) {
+      const s = i ? 1 : -1, gr = g.createLinearGradient(ax, 0, 0, 0);
+      gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(.5, 'rgba(255,255,255,.4)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.strokeStyle = gr; g.lineCap = 'round';
+      for (let k = 0; k < 3; k++) { g.lineWidth = 5 - k * 1.4; g.globalAlpha = 1 - k * .25; g.beginPath(); g.moveTo(ax, ay + s * k * 2); g.quadraticCurveTo(ax * .55, ay + s * (h * .28 + k * 4), 4, ay + s * (h * .46 - k * 3)); g.stroke(); }
     }
-    const big = new THREE.SphereGeometry(.6, 16, 11); parts.push(big);
-    let g = mergeGeometries(parts.map(p => p.toNonIndexed()));
-    g.scale(1, 1, .55);
-    const pos = g.attributes.position, col = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) { const z = pos.getZ(i); const k = clamp(.9 + z * .35, .84, 1.02); col[i * 3] = k; col[i * 3 + 1] = k; col[i * 3 + 2] = Math.min(1, k * 1.04); }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g.computeVertexNormals();
-    return g;
+    g.globalAlpha = 1;
+    const gr = g.createLinearGradient(ax, 0, 0, 0); gr.addColorStop(0, 'rgba(255,255,255,.85)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(ax * .5, ay - 12, 0, ay - 7); g.lineTo(0, ay + 7); g.quadraticCurveTo(ax * .5, ay + 12, ax, ay); g.fill();
   });
-  return CLOUD_GEOS;
-}
-let ISLAND_GEO = null;
-function islandGeo() {
-  if (ISLAND_GEO) return ISLAND_GEO;
-  const parts = [];
-  const paint = (g, hex) => { g = g.toNonIndexed(); const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-  const shoal = new THREE.CylinderGeometry(1.25, 1.3, .04, 28); shoal.rotateX(Math.PI / 2); parts.push(paint(shoal, '#7fe0e8'));
-  const sand = new THREE.CylinderGeometry(1.02, 1.12, .1, 28); sand.rotateX(Math.PI / 2); sand.translate(0, 0, .05); parts.push(paint(sand, '#f3dc9a'));
-  const grass = new THREE.SphereGeometry(.85, 24, 10, 0, TAU, 0, Math.PI / 2); grass.rotateX(Math.PI / 2); grass.scale(1, 1, .14); grass.translate(.04, .03, .08); parts.push(paint(grass, '#79c96b'));
-  ISLAND_GEO = mergeGeometries(parts); ISLAND_GEO.computeVertexNormals();
-  return ISLAND_GEO;
+  const geo = new THREE.PlaneGeometry(3, 1.3); geo.translate(-1.5 + .42, 0, 0);
+  WAKE = { geo, mat: new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: .75, depthWrite: false }) };
+  return WAKE;
 }
 
 /** one scrolling layer of instanced things. items: {geoKey, x, y, z, s, rz, rx, spin} */
@@ -380,49 +303,34 @@ function buildWorld(stage, seed) {
   hemi.color.set(spec.hemi[0]); hemi.groundColor.set(spec.hemi[1]); hemi.intensity = spec.hemi[2];
   sun.color.set(spec.sun[0]); sun.intensity = spec.sun[1];
   const base = { hemi: spec.hemi[2], sun: spec.sun[1] };
-  // ground
-  let groundTexRef = null, groundSpeed = 0;
-  if (spec.ground && spec.ground.kind) {
-    const tex = groundTex(spec.ground.kind, seed || 1); disposables.push(tex);
-    const size = 6000, tile = 1024;
-    tex.repeat.set(size / tile, size / tile);
-    const mat = new THREE.MeshLambertMaterial({ map: tex }); disposables.push(mat);
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
-    mesh.position.z = -spec.ground.depth; group.add(mesh);
-    groundTexRef = { tex, tile }; groundSpeed = layerSpeed(spec, spec.ground.depth);
-  }
-  // props
+  // tilt the world away at the top of the screen (like looking ahead), hinged below the bottom edge so
+  // nothing ever rises up to the planes. The play plane itself stays flat, lined up with the 2D overlay.
+  const hinge = new THREE.Group(), inner = new THREE.Group();
+  hinge.position.y = -1050; hinge.rotation.x = -(spec.tilt ?? .4); inner.position.y = 1050;
+  inner.add(group); hinge.add(inner);
+  scene.add(hinge);
+  // land / sea / clouds / space (scenery3d.js)
+  const scenery = SC.buildScenery(spec, { renderer, group, models: assets.world, Q, seed: seed || 1, speedAt: d => layerSpeed(spec, d) });
+  scenery.placed();
+  // moving props: boats (with wakes) and things tumbling in space
   const W_ = assets.world;
-  const sharedLit = LIT(); disposables.push(sharedLit);
+  const sharedLit = new THREE.MeshLambertMaterial({ vertexColors: true }); disposables.push(sharedLit);
   for (const P of spec.props || []) {
     const lit = P.tint ? new THREE.MeshLambertMaterial({ vertexColors: true, color: P.tint }) : sharedLit;
     if (P.tint) disposables.push(lit);
     const L = new Layer(P.depth, layerSpeed(spec, P.depth), 3400);
     const pick = () => P.models[Math.floor(r() * P.models.length)];
     const place = (x, y, s, extra = {}) => {
-      const name = pick(), geo = W_[name]; if (!geo) return;
-      // models are 1 unit tall: shrink wide, flat ones (cakes, donuts, ships) so they don't look huge from above
+      const name = pick(), geo = W_[name]; if (!geo) return null;
+      // models are 1 unit tall: shrink wide, flat ones so they don't look huge from above
       const bb = geo.boundingBox, wide = bb ? Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y) : 1;
       if (!P.sail && wide > 1.3) s *= 1.3 / wide;
-      L.add(name, geo, lit, { x, y, s, rz: r() * TAU, ...extra });
+      const it = { x, y, s, rz: r() * TAU, ...extra };
+      L.add(name, geo, lit, it);
+      return { it, len: wide * s, name };
     };
     const sz = () => P.size[0] + r() * (P.size[1] - P.size[0]);
-    if (P.islands) {
-      const isl = [];
-      for (let i = 0; i < P.islands; i++) {
-        const x = (r() - .5) * 3200, y = r() * 3400, R = 120 + r() * 120;
-        isl.push([x, y, R]);
-        L.add('island', islandGeo(), sharedLit, { x, y, s: R, sz: 1, rz: r() * TAU, z: 0 });
-      }
-      for (let i = 0; i < P.count; i++) { const [x, y, R] = isl[i % isl.length]; const a = r() * TAU, d = r() * R * .6; place(x + Math.cos(a) * d, y + Math.sin(a) * d, sz(), { z: R * .1 }); }
-    } else if (P.grid) {
-      // city blocks: a grid with streets, every block gets a building
-      const gsz = P.grid, rows = Math.floor(3400 / gsz), keep = P.count / (rows * 23 / 2);
-      for (let gy = 0; gy < rows; gy++) for (let gx = -11; gx <= 11; gx++) {
-        if ((gx + gy + 40) % 2 !== (P.parity || 0) || r() > keep) continue;
-        place(gx * gsz + (r() - .5) * 16, gy * gsz + (r() - .5) * 16, sz(), { rz: Math.floor(r() * 4) * Math.PI / 2 });
-      }
-    } else if (P.clumps) {
+    if (P.clumps) {
       const cl = []; for (let i = 0; i < P.clumps; i++) cl.push([(r() - .5) * 3400, r() * 3400]);
       for (let i = 0; i < P.count; i++) { const c = cl[i % cl.length], a = r() * TAU, d = Math.sqrt(r()) * 170; place(c[0] + Math.cos(a) * d, c[1] + Math.sin(a) * d, sz()); }
     } else {
@@ -430,70 +338,19 @@ function buildWorld(stage, seed) {
         const extra = {};
         if (P.spin) { extra.rx = r() * TAU; extra.ry = r() * TAU; extra.spin = (r() - .5) * .5; extra.z = (r() - .5) * 200; }
         if (P.sail) { extra.vx = (r() < .5 ? -1 : 1) * (8 + r() * 14); extra.rz = extra.vx > 0 ? -Math.PI / 2 : Math.PI / 2; }
-        place((r() - .5) * 3400, r() * 3400, sz(), extra);
-        if (P.sail) { const it = L.items[L.items.length - 1]; if (it) it.rz = extra.rz; }
+        const x = (r() - .5) * 3400, y = r() * 3400, b = place(x, y, sz(), extra);
+        if (b && P.sail && b.name !== 'buoy') {
+          const W = wake();
+          L.add('wake', W.geo, W.mat, { x, y, s: b.len * (b.len > 100 ? .9 : 1.15), rz: extra.vx > 0 ? 0 : Math.PI, vx: extra.vx, z: .5 });
+        }
       }
     }
     L.build(group, detail);
     layers.push(L);
   }
-  // clouds
-  for (const C of spec.clouds || []) {
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, color: C.color, emissive: new THREE.Color(C.color).multiplyScalar(.42) }); disposables.push(mat);
-    const L = new Layer(C.depth, layerSpeed(spec, C.depth), 3000);
-    const geos = cloudGeos();
-    for (let i = 0; i < C.count; i++) {
-      // keep low clouds mostly to the sides so the middle of the field stays calm
-      let x = (r() - .5) * 2600; if (C.depth < 400 && Math.abs(x) < 460) x = (x < 0 ? -1 : 1) * (460 + r() * 600);   // (the field is ±300 wide)
-      L.add('c' + (i % 3), geos[i % 3], mat, { x, y: r() * 3000, s: C.size[0] + r() * (C.size[1] - C.size[0]), rz: (r() - .5) * .6 });
-    }
-    L.build(group, null);
-    layers.push(L);
-  }
-  // space: stars, nebula glows and planets
-  const extra = [];
-  if (spec.space) {
-    for (const [depth, n, size, col] of [[1600, 900, 2.2, '#ffffff'], [900, 500, 2.8, '#fff6c4'], [400, 260, 3.2, '#c9e6ff']]) {
-      const Ls = 4200;
-      const pos = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) { pos[i * 3] = (r() - .5) * 4400; pos[i * 3 + 1] = (r() - .5) * Ls; pos[i * 3 + 2] = -depth + (r() - .5) * 80; }
-      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      const mat = new THREE.PointsMaterial({ color: col, size, sizeAttenuation: false, fog: false, transparent: true, opacity: .85, depthWrite: false });
-      const g2 = new THREE.Group(); g2.add(new THREE.Points(geo, mat)); const b = new THREE.Points(geo, mat); b.position.y = Ls; g2.add(b);
-      group.add(g2); disposables.push(geo, mat);
-      extra.push({ group: g2, len: Ls, speed: layerSpeed(spec, depth), off: 0 });
-    }
-    // nebulas
-    const nebMat = new THREE.SpriteMaterial({ map: partAtlas(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-    setSpriteTile(nebMat, TILE.glow); disposables.push(nebMat.map);
-    const nebCols = ['#a66bff', '#ff7ad9', '#3fa7ff', '#5d4bff'];
-    const ng = new THREE.Group(), Ln = 4200;
-    for (let k = 0; k < 2; k++) for (let i = 0; i < 6; i++) {
-      const m = new THREE.Sprite(nebMat.clone()); m.material.color.set(nebCols[i % 4]); m.material.opacity = .22;
-      m.position.set((r() - .5) * 3000, (r() - .5) * Ln + k * Ln, -2000); m.scale.setScalar(1400 + r() * 900); ng.add(m);
-    }
-    group.add(ng); extra.push({ group: ng, len: Ln, speed: layerSpeed(spec, 1800) * .6, off: 0 });
-    // planets
-    const pl = new THREE.Group(), Lp = 4800;
-    const pcols = ['#ffb020', '#7ee0a8', '#ff7ad9', '#7fb2ff'];
-    for (let i = 0; i < 3; i++) {
-      const R = 90 + r() * 120;
-      const m = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 24), new THREE.MeshStandardMaterial({ color: pcols[i % 4], roughness: .8, fog: false }));
-      m.position.set((i % 2 ? 1 : -1) * (650 + r() * 500), i * Lp / 3 - Lp / 2, -1300);
-      if (i !== 1) { const ring = new THREE.Mesh(new THREE.TorusGeometry(R * 1.6, R * .09, 6, 64), new THREE.MeshStandardMaterial({ color: '#fff3d6', roughness: .6, fog: false })); ring.scale.set(1, 1, .15); ring.rotation.set(.4, .5, 0); m.add(ring); }
-      pl.add(m);
-    }
-    group.add(pl); extra.push({ group: pl, len: Lp, speed: layerSpeed(spec, 1300) * .7, off: 0, wrapEach: true });
-  }
-  // tilt the world away at the top of the screen (like looking ahead), hinged below the bottom edge so
-  // nothing ever rises up to the planes. The play plane itself stays flat, lined up with the 2D overlay.
-  const hinge = new THREE.Group(), inner = new THREE.Group();
-  hinge.position.y = -1050; hinge.rotation.x = -(spec.tilt ?? .4); inner.position.y = 1050;
-  inner.add(group); hinge.add(inner);
-  scene.add(hinge);
   world = {
-    spec, group, root: hinge, layers, detail, extra, groundTexRef, groundSpeed, base, weather: makeWeather(stage, spec, r),
-    dispose() { disposables.forEach(d => d.dispose && d.dispose()); group.traverse(o => { if (o.isInstancedMesh) o.dispose(); }); if (this.weather) this.weather.dispose(); },
+    spec, group, root: hinge, layers, detail, scenery, base, weather: makeWeather(stage, spec, r),
+    dispose() { scenery.dispose(); disposables.forEach(d => d.dispose && d.dispose()); group.traverse(o => { if (o.isInstancedMesh) o.dispose(); }); if (this.weather) this.weather.dispose(); },
   };
   world.detail.forEach(m => { m.count = Math.max(0, Math.round(m.userData.full * Q().detail)); });
   world.layers.forEach(L => L.update(0, 0));
@@ -505,15 +362,10 @@ function setSpriteTile(mat, tile) {
   mat.map = t;
 }
 
-function updateWorld(dt, t, speedMul) {
+function updateWorld(dt, t, speedMul, ctx) {
   const W_ = world; if (!W_) return;
   for (const L of W_.layers) { const s = L.speed; L.speed = s * speedMul; L.update(dt, t); L.speed = s; }
-  if (W_.groundTexRef) W_.groundTexRef.tex.offset.y += W_.groundSpeed * speedMul * dt / W_.groundTexRef.tile;
-  for (const X of W_.extra) {
-    X.off += X.speed * speedMul * dt;
-    if (X.wrapEach) X.group.children.forEach(c => { c.userData.y0 ??= c.position.y; c.position.y = ((c.userData.y0 - X.off) % X.len + X.len * 1.5) % X.len - X.len / 2; });
-    else X.group.position.y = -(X.off % X.len);
-  }
+  W_.scenery.update(dt, t, speedMul, ctx);
   if (W_.weather) W_.weather.update(dt, t, speedMul);
 }
 
@@ -944,10 +796,11 @@ function render(G, ctx) {
   camera.fov = 2 * Math.atan(viewH / 2 / DC) * 180 / Math.PI; camera.aspect = W / H;
   camera.position.set(ctx.shakeX || 0, -(ctx.shakeY || 0), DC);
   camera.updateProjectionMatrix();
-  updateWorld(dt, t, ctx.speed || 1);
-  // lights: lightning / star burst flash
+  const pxScale = H * PR / (2 * Math.tan(camera.fov * Math.PI / 360));
+  updateWorld(dt, t, ctx.speed || 1, { flash: ctx.flash || 0, pxScale, pr: PR });
+  // lights: lightning / star burst flash (+ the distant lightning inside the storm clouds)
   const fl = Math.min(1, ctx.flash || 0);
-  hemi.intensity = world.base.hemi * (1 + fl * 1.2);
+  hemi.intensity = world.base.hemi * (1 + fl * 1.2 + world.scenery.flash * .8);
   flashQuad.material.opacity = Math.min(.16, fl * .25);
   // actors
   for (const p of G.players) { p._k3 = p.plane + p.color + p.skin; sync('p' + p.id, p, makePlayerActor, updatePlayer, t, dt); }
