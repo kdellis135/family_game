@@ -186,5 +186,7 @@
   <script>document.getElementById('howBody').innerHTML = document.getElementById('howTpl').innerHTML.replace(/<div class="info-ic">.*?<\/div><h3>.*?<\/h3>/, '');</script>
   <!-- the 3D board (needs a web server; without 3D the game falls back to the flat map) -->
   <script type="module" src="board3d.js"></script>
+  <!-- the 3D mini-game stage (borrows the island's renderer; without 3D the mini-games draw in 2D) -->
+  <script type="module" src="minigames/stage3d.js"></script>
 </body>
 </html>

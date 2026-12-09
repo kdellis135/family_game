@@ -4,6 +4,8 @@
  *  - shows the intro / ready-up screen, the 3-2-1 countdown and the game canvas
  *  - sends key presses to the host and draws the state the host sends back
  * The simulation itself runs on the host (see runMinigame in game.js).
+ * Drawing: in 3D on the shared mini-game stage (minigames/stage3d.js → def.build3d / def.draw3d) when this computer
+ * can show 3D, otherwise the mini-game's flat 2D def.draw on the canvas.
  */
 (function () {
   const $ = s => document.querySelector(s);
@@ -43,6 +45,7 @@
   let down = {};           // pi -> true while held (this computer)
   let botDown = {};
   let countTimer = null;
+  let use3d = false;       // this mini-game is drawn on the 3D stage
 
   const canvas = () => $('#mgCanvas');
 
@@ -65,6 +68,8 @@
       if ($('#mg').hidden) return;
       $('#mg').hidden = true;
       cancelAnimationFrame(raf); raf = 0;
+      if (use3d && window.MG3D) MG3D.stop();
+      use3d = false;
       clearInterval(countTimer);
       seq = -1; phase = ''; live = null; def = null;
       releaseAll();
@@ -126,6 +131,10 @@
         <div class="mgi-timer"><i></i></div>
       </div>`;
     renderLegend();
+    // 3D stage (falls back to the 2D canvas when this computer has no 3D)
+    use3d = false;
+    try { use3d = !!(window.MG3D && MG3D.ok(def) && MG3D.start(def, $('#mgStage'), ctxPlayers(), m.slots.map(pi => Keys.labelFor(S, pi)))); }
+    catch (e) { console.error('[minigame 3d]', def.id, e); use3d = false; }
   }
 
   function renderChips() {
@@ -203,15 +212,19 @@
     if (!S || !S.mg || !def) return;
     const st = currentSt();
     if (!st) return;
-    const g = canvas().getContext('2d');
     let t = st.t || 0;
     if (!Sync.isHost && st === live && S.mg.phase === 'play') t += Math.min(0.12, (performance.now() - liveAt) / 1000 * (window.IOW ? IOW.speed : 1));
     const keys = S.mg.slots.map(pi => Keys.labelFor(S, pi));
-    try {
-      g.save();
-      def.draw(g, st, { t, n: S.mg.slots.length, players: ctxPlayers(), keys, local, W: 960, H: 540 });
-      g.restore();
-    } catch (e) { console.error('[minigame draw]', def.id, e); }
+    const v = { t, n: S.mg.slots.length, players: ctxPlayers(), keys, local, W: 960, H: 540, phase: S.mg.phase };
+    if (use3d && !MG3D.frame(st, v)) use3d = false;          // (a 3D error switches this game to 2D)
+    if (!use3d) {
+      const g = canvas().getContext('2d');
+      try {
+        g.save();
+        def.draw(g, st, v);
+        g.restore();
+      } catch (e) { console.error('[minigame draw]', def.id, e); }
+    }
     // sounds sent by the host's simulation
     if (st.fx && st !== preview) {
       st.fx.forEach(([id, name]) => { if (id > lastFx) { lastFx = id; MG.play(name); } });

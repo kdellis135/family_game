@@ -60,6 +60,91 @@
       return Math.abs(power(st.hold[s], st.t) - want) > 0.03 + s * 0.02;
     },
 
+    // ---------------------------------------------------------------- 3D: a throwing lane per player, a bucket on the sand, coconuts flying
+    build3d(V, st) {
+      const T = V.THREE, my = V.my, n = st.n;
+      const gap = n === 1 ? 0 : n === 2 ? 3.4 : n === 3 ? 3 : 2.75;
+      my.lz = i => (i - (n - 1) / 2) * gap;
+      my.wx = px => (px - 370) / 72;
+      const back = my.lz(0) - 2.4, span = n * gap;
+      V.env('beach', { sea: true, sand: true, shoreZ: back - 2.6, sandSize: [90, 40], shadowBox: 13, glint: .6 });
+      if (n === 1) V.cam([1, 3.6, 11.5], [1, 1.3, -3], 40);          // alone: a lower camera, the lane in the bottom third
+      else V.cam([0, 4.4 + span * .56, 9.6 + span * .6], [0, .4, -.3 - span * .07], 36);
+      V.scatter('palm', [[-12, back - 1, 6, .4], [-6, back - 1.6, 5.4, 2], [3, back - 1.2, 6.2, 1], [10.5, back - .8, 5.6, 3]]);
+      V.scatter('palm-bend', [[-2, back - 2.2, 5.5, 1.6], [7, back - 2.4, 5.2, 4]]);
+      V.scatter('rocks-sand', [[-11.5, back + .8, .8, 1], [12, back + .6, .8, 2]]);
+      const track = V.mat('#ecd3a0'), mark = V.mat('#d8b47a');
+      // the bucket (wooden pail with metal bands) and the coconut
+      const bucket = V.merge([
+        { g: new T.CylinderGeometry(.5, .4, .7, 20, 1, true), c: '#b07a40', p: [0, .35, 0] },
+        { g: new T.CircleGeometry(.4, 20).rotateX(-Math.PI / 2), c: '#7a5229', p: [0, .02, 0] },
+        { g: new T.TorusGeometry(.49, .035, 6, 24).rotateX(Math.PI / 2), c: '#8f9ab8', p: [0, .62, 0] },
+        { g: new T.TorusGeometry(.43, .035, 6, 24).rotateX(Math.PI / 2), c: '#8f9ab8', p: [0, .14, 0] },
+      ], 'bucket');
+      const bucketMat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
+      my.nutGeo = V.merge([{ g: new T.IcosahedronGeometry(.27, 1), c: '#6b4226', s: [1, .92, 1] }, { g: new T.SphereGeometry(.055, 6, 4), c: '#2a160a', p: [.08, .15, .19] }, { g: new T.SphereGeometry(.055, 6, 4), c: '#2a160a', p: [-.08, .15, .19] }], 'coconut');
+      my.nutMat = V.mat('#ffffff', { vc: true });
+      my.L = Array.from({ length: n }, (_, i) => {
+        const z = my.lz(i), p = V.players[i];
+        const m = new T.Mesh(new T.PlaneGeometry(24, 1.75).rotateX(-Math.PI / 2), track); m.position.set(1.5, .01, z); m.receiveShadow = true; V.root.add(m);
+        for (let k = 1; k <= 7; k++) { const s = new T.Mesh(new T.BoxGeometry(.05, .02, .5), mark); s.position.set(my.wx(X0 + k * 110), .025, z); V.root.add(s); }
+        const A = V.char(i); A.g.position.set(my.wx(X0 - 95), 0, z); A.g.rotation.y = Math.PI / 2; V.root.add(A.g);
+        const b = new T.Mesh(bucket, bucketMat); b.castShadow = true; b.position.set(my.wx(st.targets[0]), 0, z); V.root.add(b);
+        const bs = V.star('#ffcc3d', .38); bs.position.set(b.position.x, 1.3, z); V.root.add(bs);
+        const nut = new T.Mesh(my.nutGeo, my.nutMat); nut.castShadow = true; V.root.add(nut);
+        const sh = V.blob(.7); V.root.add(sh);
+        const aim = new T.Mesh(new T.RingGeometry(.32, .42, 28).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: p.color, transparent: true, opacity: .9, depthWrite: false })); aim.position.y = .04; aim.renderOrder = 5; V.root.add(aim);
+        return { z, A, b, bs, nut, sh, aim, k: -1, landed: false, fly: null };
+      });
+    },
+
+    draw3d(V, st, v) {
+      const my = V.my, t = v.t;
+      V.hud.timer(TIME - t);
+      my.L.forEach((L, s) => {
+        const p = V.players[s], A = L.A;
+        const k = Math.min(st.k[s], THROWS - 1), done = st.k[s] >= THROWS;
+        // the bucket hops to the next spot when a new throw starts
+        const bx = my.wx(st.targets[k]);
+        L.b.position.x = V.damp(L.b.position.x, bx, 10);
+        L.b.visible = L.bs.visible = !done;
+        L.bs.position.x = L.b.position.x; L.bs.position.y = 1.35 + Math.sin(V.time * 3 + s) * .1; L.bs.rotation.y = V.time * 2;
+        // charging: power meter + aim ring
+        const holding = st.hold[s] != null, f = st.fly[s];
+        L.aim.visible = holding;
+        if (holding) {
+          const pw = power(st.hold[s], t);
+          L.aim.position.set(my.wx(landX(pw)), .04, L.z);
+          const c = pw > .8 ? '#ff5d73' : pw > .4 ? '#ffb020' : '#2ecc71';
+          V.label('pw' + s, `<div class="m3-power" style="--c:${c}"><i style="width:${Math.round(pw * 100)}%"></i></div>`, [A.g.position.x + .1, 2.55, L.z]);
+          if (A.cur !== 'holding-right') A.play('holding-right');
+        } else if (!f && A.cur === 'holding-right') A.play('idle');
+        // the coconut: in the hand, flying, or landed
+        if (f) {
+          if (L.fly !== f[0]) { L.fly = f[0]; L.landed = false; A.play('attack-melee-right', { once: true, speed: 1.6 }); A.squash(.15); }
+          const a = Math.min(1, (t - f[0]) / FLIGHT);
+          const x0 = A.g.position.x + .5, x1 = my.wx(f[1]);
+          const x = x0 + (x1 - x0) * a, y = 1.1 * (1 - a) + .25 + Math.sin(a * Math.PI) * 3.2;
+          L.nut.position.set(x, y, L.z); L.nut.rotation.set(a * 9, 0, -a * 12);
+          L.sh.position.set(x, .03, L.z); L.sh.scale.setScalar(.7 * (1 - Math.sin(a * Math.PI) * .5)); L.sh.visible = true;
+          if (a >= 1 && !L.landed) {
+            L.landed = true;
+            const pts = f[2], at = [x1, .5, L.z];
+            if (pts >= 10) { V.pop('IN! +10', [x1, 2.2, L.z], { cls: 'gold' }); V.sparks(at, { n: 30, color: ['#ffe27a', '#fff', '#ffb000'], speed: 4, up: 4, life: 1, size: .7 }); V.wave([x1, .05, L.z], '#ffe27a', { size: 3 }); L.b.scale.set(1.2, .8, 1.2); A.play('emote-yes', { once: true }); }
+            else { V.pop('+' + pts, [x1, 1.6, L.z], { cls: pts >= 4 ? 'good' : 'small' }); V.bits([x1, .1, L.z], { kind: 'drop', n: 10, colors: ['#f4dcaa', '#e8c98e'], speed: 2, up: 2.5, life: .6, size: .9, floor: 0 }); }
+          }
+          if (L.landed) { L.nut.position.y = Math.max(.2, L.nut.position.y); if (f[2] >= 10) L.nut.visible = (t - f[0]) < FLIGHT + .08; }
+          else L.nut.visible = true;
+        } else {
+          L.nut.visible = !done; L.sh.visible = false;
+          L.nut.position.set(A.g.position.x + .32, holding ? 1.25 + Math.sin(V.time * 20) * .02 : .95, L.z + .25); L.nut.rotation.set(0, 0, 0);
+        }
+        L.b.scale.x = V.damp(L.b.scale.x, 1, 8); L.b.scale.y = V.damp(L.b.scale.y, 1, 8); L.b.scale.z = L.b.scale.x;
+        const left = Math.max(0, THROWS - st.k[s] - (f ? 1 : 0));
+        V.label('sc' + s, `<span class="m3-chip pc big" style="--pc:${p.color}"><span class="em">${p.avatar}</span><b>${st.score[s]}</b><small class="nuts">${'●'.repeat(left)}${'○'.repeat(THROWS - left)}</small>${V.kbd(s)}</span>`, st.n === 1 ? [A.g.position.x, 0, L.z] : [0, .3, L.z], st.n === 1 ? { dy: 44 } : { sx: 14 });
+      });
+    },
+
     draw(g, st, v) {
       const t = v.t;
       D.bg(g, '#8fd8ff', '#f5c97f');

@@ -6,6 +6,7 @@
  *   ?rounds=2       shorter game                        ?boss=1     a boss every round
  *   ?mg=crab-hop    always play this mini-game          ?event=fog  always this round event
  *   ?buddies=3      add 3 CPU island buddies            ?level=normal  buddy skill (easy / normal)
+ *   ?boss=1&bossid=dragon   that boss (kraken, dragon, storm) every round
  * From the browser console: IOW.coverage shows which spaces/items/events/mini-games were used.
  */
 (function () {
@@ -18,6 +19,7 @@
   IOW.rounds = +params.get('rounds') || 0;
   IOW.bossEvery = +params.get('boss') || 0;
   IOW.forceMg = params.get('mg') || null;
+  IOW.forceBoss = params.get('bossid') || null;     // e.g. ?boss=1&bossid=dragon (kraken, dragon, storm)
   IOW.forceEvent = params.get('event') || null;
   IOW.noPassport = params.get('nopassport') === '1';
   IOW.altBias = params.get('alt') === '1';

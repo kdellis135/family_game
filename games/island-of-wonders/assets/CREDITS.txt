@@ -15,3 +15,8 @@ The original models were "baked" for the web: each model was merged into one mes
 into per-vertex colours and it was scaled to board size. The names inside the file are the names board3d.js uses.
 The island ground, sea, spaces, paths, pawns, dice and the Star are made in code (board3d.js), not from models.
 The mini-games draw small pictures of some of these models (MGArt sprites, rendered when the island loads).
+
+  models/chars/       (~2.5 MB) Kenney "Mini Characters": 10 animated characters (character-female-*/male-*.glb)
+                      and their shared colour texture (Textures/colormap.png). The players in the 3D mini-games.
+  models/pets/        (~75 KB)  Kenney "Cube Pets": the parrot (animal-parrot.glb) for Parrot Panic.
+These two folders are copied from the Kenney packs (minigames/stage3d.js tints the shirts in player colours in code).

@@ -58,6 +58,7 @@ let assets = null, world = null, ready = null;
 let mode = 'hidden';                 // setup | game | results | hidden
 let S = null;                        // latest game state
 let clock = 0, lastT = 0;
+let lent = false;                    // the renderer is lent to the 3D mini-games (minigames/stage3d.js)
 
 // ================================================================== map analysis
 const NODES = MAP.nodes, NODE_IDS = Object.keys(NODES);
@@ -1377,7 +1378,7 @@ function stepLabels() {
 // ================================================================== the frame
 function frame(now) {
   requestAnimationFrame(frame);
-  if (!world || mode === 'hidden' || document.hidden) { lastT = 0; return; }
+  if (!world || mode === 'hidden' || lent || document.hidden) { lastT = 0; return; }
   // behind the setup and results panels the island only drifts slowly: 30 frames a second is plenty
   if ((mode === 'setup' || mode === 'results') && lastT && now / 1000 - lastT < 1 / 31) return;
   const t = now / 1000, dt = Math.min(.05, t - (lastT || t)); lastT = t;
@@ -1433,7 +1434,7 @@ function applyInsets() {
 }
 const effAspect = () => { const I = mode === 'game' ? insets : { left: 0, right: 0, top: 0, bottom: 0 }; return Math.max(.5, (W - I.left - I.right) / Math.max(1, H - I.top - I.bottom)); };
 function resize() {
-  if (!renderer) return;
+  if (!renderer || lent) return;
   W = Math.max(1, host.clientWidth || innerWidth); H = Math.max(1, host.clientHeight || innerHeight);
   const q = Q(), dpr = window.devicePixelRatio || 1;
   renderer.setPixelRatio(Math.max(.5, Math.min(q.maxPR, dpr, Math.sqrt(q.pixels / (W * H)))));
@@ -1600,5 +1601,20 @@ window.Board3D = {
   quality() { return { pref: qPref, level: qLevel, fps: Math.round(perf.fps), calls: perf.calls, tris: perf.tris }; },
   setQuality(p) { qPref = p; localStorage.setItem(QKEY, p); qLevel = p === 'auto' ? 'high' : p; applyQuality(); },
   stats() { return { ...this.quality(), geometries: renderer && renderer.info.memory.geometries, textures: renderer && renderer.info.memory.textures }; },
+  // ---- for the 3D mini-games (minigames/stage3d.js): ONE WebGL renderer for the whole game
+  /** Hand the renderer (and its canvas) to the mini-game stage. The board stops drawing until giveBack(). */
+  lend() { if (!world) return null; lent = true; return { renderer, canvas, quality: Q(), level: qLevel }; },
+  /** Put the canvas back behind the board screens and draw the island again. */
+  giveBack() {
+    if (!lent) return; lent = false;
+    if (canvas.parentNode !== host) host.insertBefore(canvas, host.firstChild);
+    renderer.setRenderTarget(null); renderer.setClearColor(0x000000, 1); renderer.setScissorTest(false);
+    renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1;
+    applyQuality(); lastT = 0;
+  },
+  /** island.glb model geometry by name (shared: never dispose it) and the vertex-colour material */
+  geo: name => G(name),
+  get matVC() { return assets && assets.matVC; },
+  qualityLevel: () => QUALITY[qLevel],
 };
 window.dispatchEvent(new Event('board3d-loaded'));

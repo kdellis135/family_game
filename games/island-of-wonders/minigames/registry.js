@@ -39,6 +39,17 @@
  *                             human-like reaction lag and mistakes on top (BOT_SKILL). Without it the bot presses randomly.
  *     soloGoal: 'Score 15 points!'  (ffa only) the target when ONE player is alone on the island (no buddies)
  *     soloWin(st) → bool            (ffa only) did the solo player reach soloGoal? (ctx.mode is 'solo' then)
+ *
+ *     --- 3D (optional, recommended) ---------------------------------------------------------------------
+ *     build3d(V, st, v)   build the 3D scene ONCE when the mini-game opens: V.env('beach', {...}) for sky/sea/sand,
+ *                         V.cam(...) for the camera, V.char(slot) for each player's 3D character, V.model('palm')
+ *                         for island props. Keep what you need later in V.my (V.my.boat = ...).
+ *     draw3d(V, st, v)    every frame: move things in V.my from the state (never change st), and fill the HUD
+ *                         (V.hud.timer / tag / meter / score), labels (V.label, V.keycap) and effects (V.sparks, V.pop).
+ *                         The toolkit V is documented at the top of minigames/stage3d.js.
+ *                         With draw3d the game is drawn in 3D on the island's own renderer. Without it, or when this
+ *                         computer has no 3D (no WebGL, or the page was opened from a file), or if draw3d throws an
+ *                         error, the 2D draw() above is used instead, so ALWAYS keep a working draw().
  *   });
  *
  * HELPERS
