@@ -27,25 +27,27 @@
       el.innerHTML = `
         <div class="vp-top"><span class="vp-chip"></span><span class="vp-area"></span></div>
         <div class="vp-banner"></div>
+        <div class="vp-coach" hidden></div>
         <div class="vp-bottom">
-          <div class="vp-coach" hidden></div>
-          <div class="vp-hold"></div>
-          <div class="energy"><div class="energy-fill"></div><span>⚡</span></div>
-          <div class="hotbar"></div>
-          <div class="keys"></div>
+          <div class="vp-tip" aria-live="polite"></div>
+          <div class="hb-strip">
+            <div class="hotbar"></div>
+            <div class="energy" title="Energy"><span>⚡</span><div class="en-bar"><div class="energy-fill"></div></div></div>
+            <span class="hb-next" title="Next item"></span>
+          </div>
         </div>
         <div class="vp-menu" hidden></div>`;
       box.appendChild(el);
       lp.el = el;
-      lp.ui = { chip: el.querySelector('.vp-chip'), area: el.querySelector('.vp-area'), banner: el.querySelector('.vp-banner'), hold: el.querySelector('.vp-hold'), coach: el.querySelector('.vp-coach'), bottom: el.querySelector('.vp-bottom'),
-        energy: el.querySelector('.energy-fill'), hot: el.querySelector('.hotbar'), keys: el.querySelector('.keys'), menu: el.querySelector('.vp-menu'), cache: {} };
+      lp.ui = { chip: el.querySelector('.vp-chip'), area: el.querySelector('.vp-area'), banner: el.querySelector('.vp-banner'), tip: el.querySelector('.vp-tip'), coach: el.querySelector('.vp-coach'), bottom: el.querySelector('.vp-bottom'),
+        energy: el.querySelector('.energy-fill'), hot: el.querySelector('.hotbar'), next: el.querySelector('.hb-next'), menu: el.querySelector('.vp-menu'), cache: {} };
       lp.ui.hot.addEventListener('mousedown', e => {
         const s = e.target.closest('[data-slot]'); if (!s) return;
         e.preventDefault(); e.stopPropagation();
         lp.sel = +s.dataset.slot; UI.flashName(lp);
       });
       // hovering a hotbar slot shows what it is (the selected slot is always shown)
-      lp.ui.hot.addEventListener('mouseover', e => { const s = e.target.closest('[data-slot]'); lp.hoverSlot = s ? +s.dataset.slot : null; });
+      lp.ui.hot.addEventListener('mouseover', e => { const s = e.target.closest('[data-slot]'); const i = s ? +s.dataset.slot : null; if (i !== lp.hoverSlot) { lp.hoverSlot = i; lp.hoverT = performance.now(); } });
       lp.ui.hot.addEventListener('mouseleave', () => { lp.hoverSlot = null; });
       // menu tooltips for item slots / cards
       lp.ui.menu.addEventListener('mouseover', e => { lp.tipMouse = [e.clientX, e.clientY]; const t = e.target.closest('[data-tip]'); if (t) menuTip(lp, t); else if (!lp.menu || !focusedTip(lp)) hideTip(lp); });
@@ -86,17 +88,18 @@
     setHTML(lp, 'area', lp.ui.area, A ? `${A.def.icon || ''} ${esc(A.def.name)}` : '');
     const max = E.maxEnergy();
     const pct = Math.round(f.energy / max * 100);
-    if (lp.ui.cache.en !== pct) { lp.ui.cache.en = pct; lp.ui.energy.style.height = pct + '%'; lp.ui.energy.parentNode.classList.toggle('low', pct < 20); lp.ui.energy.parentNode.title = `Energy ${Math.round(f.energy)} / ${max}`; }
+    if (lp.ui.cache.en !== pct) { lp.ui.cache.en = pct; lp.ui.energy.style.height = pct + '%'; const en = lp.ui.energy.closest('.energy'); en.classList.toggle('low', pct < 20); en.title = `Energy ${Math.round(f.energy)} / ${max}`; }
+    // the hotbar: one slim strip (the tool the toolbelt will use shows in the farmer's hand and in the tile label)
     let hb = '';
     for (let i = 0; i < C.hotbar; i++) {
       const st = f.inv[i], sel = i === lp.sel;
       hb += `<div class="slot${sel ? ' sel' : ''}${i === lp.hoverSlot && !sel ? ' hov' : ''}" data-slot="${i}" style="${sel ? `--pc:${f.color}` : ''}">${st ? icon(st.id) + (st.n > 1 ? `<b>${st.n}</b>` : '') : ''}${lp.mouse && i < 10 ? `<i>${(i + 1) % 10}</i>` : ''}</div>`;
     }
     setHTML(lp, 'hot', lp.ui.hot, hb);
-    setHTML(lp, 'keys', lp.ui.keys, UI.keyText(lp));
-    setHTML(lp, 'hold', lp.ui.hold, holdHTML(lp, f));
-    lp.ui.hold.style.borderColor = f.color;
-    // first-time help
+    setHTML(lp, 'next', lp.ui.next, lp.mouse ? '' : `<kbd>${esc(L0(lp, 'cycle'))}</kbd>`);
+    lp.ui.next.hidden = !!lp.mouse;
+    updateTip(lp, f);
+    // first-time help (a slim pill near the top, so the bottom of the view stays clear)
     const left = PF.coachLeft ? PF.coachLeft() : 0;
     const coach = left > 0 && !lp.menu ? coachHTML(lp, f) : '';
     setHTML(lp, 'coach', lp.ui.coach, coach);
@@ -104,26 +107,46 @@
     // how much room the bottom HUD takes (so labels on the map never hide under it)
     const now = performance.now();
     if (!lp.bpT || now - lp.bpT > 500) { lp.bpT = now; const r = lp.ui.bottom.getBoundingClientRect(); if (r.height) lp.bottomPad = r.height + 16; const hr = lp.ui.hot.getBoundingClientRect(); if (hr.height) lp.hotbarPad = r.bottom - hr.top + 30; }
+    // while the item label floats above the hotbar, tile labels keep clear of it too (the camera does not move for it)
+    const tipOn = lp.ui.tip.classList.contains('on');
+    if (tipOn !== lp.tipWasOn || (tipOn && lp.ui.cache.tipPadKey !== lp.ui.cache.tip)) {
+      lp.tipWasOn = tipOn; lp.ui.cache.tipPadKey = lp.ui.cache.tip;
+      lp.labelPad = tipOn ? lp.ui.bottom.getBoundingClientRect().bottom - lp.ui.tip.getBoundingClientRect().top + 12 : null;
+    }
   };
   const L0 = (lp, k) => PF.CONTROLS[lp.layouts[0]].show[k];
-  // the big "Holding: ..." card above the hotbar. Shows the hovered slot instead while the mouse is on one.
-  function holdHTML(lp, f) {
-    const hov = lp.hoverSlot != null && lp.hoverSlot !== lp.sel ? lp.hoverSlot : null;
-    const i = hov != null ? hov : lp.sel, st = f.inv[i];
-    const small = lp.el.classList.contains('small');
-    const lbl = hov != null ? `Slot ${(i + 1) % 10}` : 'Holding';
-    if (!st) return `<div class="hold-top"><span class="hold-lbl">${lbl}</span><b>✋ Nothing</b></div><div class="hold-hint">Empty slot. Your 🧰 toolbelt is in slot 1</div>`;
-    const o = PF.Info.item(st);
-    let now = '';
-    if (hov == null && st.id === 'toolbelt') {
-      const u = lp.use, T = u && PF.Info.TOOL[u.tool];
-      now = u && u.ok && T ? ` <span class="hold-now">→ ${T.e} ${esc(PF.TOOLS[u.tool] ? PF.TOOLS[u.tool].name : T.name)}</span>` : '';
+  // a small label that floats just above a hotbar slot: the item's name (and one line of what it does)
+  // when you pick a slot, or a little more while the mouse rests on one. It fades out by itself.
+  const TIP_SEL = 2.2, TIP_HOVER = 4500;
+  function updateTip(lp, f) {
+    const now = performance.now(), small = lp.el.classList.contains('small');
+    let i = null, hover = false;
+    if (lp.hoverSlot != null && now - (lp.hoverT || 0) < TIP_HOVER) { i = lp.hoverSlot; hover = true; }
+    else if (lp.nameT > 0) i = lp.sel;
+    const show = i != null && !lp.menu;
+    lp.ui.tip.classList.toggle('on', show);
+    if (!show) return;
+    const st = f.inv[i];
+    let html;
+    if (!st) html = `<b>Empty slot</b><small>${i === 0 ? 'Your 🧰 toolbelt lives here' : 'Pick things up to fill it'}</small>`;
+    else {
+      const o = PF.Info.item(st);
+      const lines = st.id === 'toolbelt' ? ['Picks the right tool by itself'] : o.uses.slice(0, 1);
+      if (hover && lp.mouse && i !== lp.sel && !small) lines.push('🖱️ Click to hold it');
+      html = `<b>${esc(o.name)}${o.n > 1 ? ` <span class="tip-n">×${o.n}</span>` : ''}</b>${lines.map(l => `<small>${esc(l)}</small>`).join('')}`;
     }
-    const hint = st.id === 'toolbelt' ? 'Picks the right tool by itself: dig 🟫 water 💧 chop 🪓 break ⛏️ cut 🌿 fish 🎣' : o.uses.slice(0, small ? 1 : 2).join(' · ');
-    const keys = hov != null ? '<small class="hold-keys">🖱️ click to hold it</small>'
-      : `<small class="hold-keys"><kbd>${esc(L0(lp, 'use'))}</kbd> use · <kbd>${lp.mouse ? 'wheel / 1-0' : esc(L0(lp, 'cycle'))}</kbd> next item</small>`;
-    return `<div class="hold-top"><span class="hold-lbl">${lbl}</span>${icon(st.id, 'hold-ic')}<b>${esc(o.name)}</b>${o.n > 1 ? `<span class="hold-n">×${o.n}</span>` : ''}${now}</div>
-      ${o.desc && st.id !== 'toolbelt' && !small ? `<div class="hold-desc">${esc(o.desc)}</div>` : ''}<div class="hold-hint">${esc(hint)}</div>${keys}`;
+    const key = i + '|' + html;
+    if (lp.ui.cache.tip === key) return;
+    lp.ui.cache.tip = key;
+    lp.ui.tip.innerHTML = html;
+    lp.ui.tip.style.setProperty('--pc', f.color);
+    // centre it over the slot, kept inside the player's own view
+    const slot = lp.ui.hot.children[i]; if (!slot) return;
+    const box = lp.ui.bottom.getBoundingClientRect(), vr = lp.el.getBoundingClientRect(), sr = slot.getBoundingClientRect(), tw = lp.ui.tip.offsetWidth;
+    let x = sr.left + sr.width / 2 - tw / 2;
+    x = Math.max(vr.left + 6, Math.min(vr.right - tw - 6, x));
+    lp.ui.tip.style.left = (x - box.left) + 'px';
+    lp.ui.tip.style.setProperty('--ax', (sr.left + sr.width / 2 - x) + 'px');
   }
   function coachHTML(lp, f) {
     const T = lp.tile, u = lp.use, K = k => esc(L0(lp, k));
@@ -132,11 +155,11 @@
     else if (T && T.talk) main = `👉 Press <kbd>${K('talk')}</kbd>${lp.mouse ? ' (or right-click)' : ''}: <b>${esc(T.talk)}</b>`;
     else if (T && T.switchTo) main = `👉 Press <kbd>${lp.mouse ? '1' : K('cycle')}</kbd> to pick your 🧰 toolbelt`;
     else main = '👋 Walk up to grass 🌱, a tree 🌳 or a rock 🪨 and read the box that pops up!';
-    return `${main}<small>Your 🧰 toolbelt (slot 1) picks the right tool by itself · <kbd>${lp.mouse ? 'M' : K('map')}</kbd> map</small>`;
+    return lp.el.classList.contains('small') ? main : `${main}<small>Your 🧰 toolbelt (slot 1) picks the right tool by itself · <kbd>${lp.mouse ? 'M' : K('map')}</kbd> map</small>`;
   }
   UI.flashName = lp => {
-    lp.nameT = 2; FX.play('click');
-    const h = lp.ui && lp.ui.hold; if (h) { h.classList.remove('flash'); void h.offsetWidth; h.classList.add('flash'); }
+    lp.nameT = TIP_SEL; FX.play('click');
+    if (lp.ui) lp.ui.cache.tip = null;
   };
   UI.banner = function (lp, text) {
     const b = lp.ui.banner; b.textContent = text; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
@@ -320,7 +343,10 @@
     tip.hidden = false;
     const box = lp.ui.menu.getBoundingClientRect(), r = el.getBoundingClientRect(), tr = tip.getBoundingClientRect();
     let x = r.left + r.width / 2 - tr.width / 2 - box.left, y = r.top - tr.height - 8 - box.top;
-    if (y < 4) y = r.bottom + 8 - box.top;
+    // keep the dialog's title and tabs readable: if "above" would cover them, show the tip below the item
+    const body = el.closest('.m-body'), ceil = body ? body.getBoundingClientRect().top - box.top : 4;
+    if (y < Math.max(4, ceil - 6) && r.bottom + 8 + tr.height < box.bottom - 4) y = r.bottom + 8 - box.top;
+    else if (y < 4) y = r.bottom + 8 - box.top;
     if (y + tr.height > box.height - 4) y = Math.max(4, box.height - tr.height - 4);
     x = Math.max(4, Math.min(box.width - tr.width - 4, x));
     tip.style.left = x + 'px'; tip.style.top = y + 'px';

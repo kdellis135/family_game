@@ -654,6 +654,7 @@
     vp.mmOpts = { split: locals.length > 1, mapKey: lp.mouse ? 'M' : L0.map };
     vp.splitTop = locals.length > 1 ? 96 : 50;
     vp.bottomPad = lp.bottomPad || 170;
+    vp.labelPad = lp.labelPad || vp.bottomPad;
     vp.moving = !!f.moving;
     vp.bigMap = !!lp.bigMap && !lp.menu;
     vp.mmOpts.bottom = lp.hotbarPad || 100;
@@ -697,7 +698,7 @@
       UI.updateViewport(lp);
       lp.el.classList.toggle('sleeping', !!(lp.sleeping || f.sleeping));
     });
-    if (infoRect) R.clearRect(infoRect.x, infoRect.y, infoRect.w, infoRect.h, '#241a13');
+    if (infoRect) R.clearRect(infoRect.x, infoRect.y, infoRect.w, infoRect.h, '#f4ead6');
   }
   // energy & menus: keep host time paused only while every farmer is busy (handled in E.update)
 

@@ -896,29 +896,28 @@
 
   // ------------------------------------------------------------------ the label next to the target tile
   // lines: { t: text, col, b: bold, key: 'E', img: canvas }
-  // label colours for the dark walnut card (info.js picks colours for a light card: map them over)
-  const LCOL = { '#2e7d32': '#a6ee7c', '#1f6fc2': '#8fd0ff', '#c0392b': '#ff9a86', '#8a5a2b': '#f0c890' };
-  const lcol = c => LCOL[c] || c;
+  // label colours for the light cream card (info.js already picks colours for a light card)
+  const lcol = c => c;
   function tileLines(vp, T, far) {
     const K = vp.keys || {}, L = [];
-    L.push({ t: `${T.e ? T.e + ' ' : ''}${T.title}`, b: 1, col: '#fff7ea', img: T.img ? SP.icon(T.img, 48) : null });
-    if (T.status) L.push({ t: T.status, col: T.statusCol ? lcol(T.statusCol) : '#e6d3b5' });
-    if (far) { L.push({ t: '👣 Walk closer to use it', col: '#c2ad8e' }); return L; }
+    L.push({ t: `${T.e ? T.e + ' ' : ''}${T.title}`, b: 1, col: '#2e2416', img: T.img ? SP.icon(T.img, 48) : null });
+    if (T.status) L.push({ t: T.status, col: T.statusCol ? lcol(T.statusCol) : '#5a4931' });
+    if (far) { L.push({ t: '👣 Walk closer to use it', col: '#7a6648' }); return L; }
     const u = T.use;
-    if (T.switchTo) L.push({ key: K.slot1, t: `Hold 🧰 Toolbelt to ${T.switchTo.verb.charAt(0).toLowerCase() + T.switchTo.verb.slice(1)}`, col: '#ffb35a', img: vp.betterImg });
-    if (u && u.verb && u.ok) L.push({ key: K.use, t: u.verb, col: '#a6ee7c', img: vp.hint });
-    else if (u && u.warn) L.push({ t: u.warn, col: '#ff9a86' });
-    if (T.talk) L.push({ key: K.talk, t: T.talk, col: '#dcc2ff' });
-    if (T.warn) L.push({ t: T.warn, col: '#ff9a86' });
-    if (T.hint) L.push({ t: T.hint, col: '#a6ee7c' });
+    if (T.switchTo) L.push({ key: K.slot1, t: `Hold 🧰 Toolbelt to ${T.switchTo.verb.charAt(0).toLowerCase() + T.switchTo.verb.slice(1)}`, col: '#b85d0c', img: vp.betterImg });
+    if (u && u.verb && u.ok) L.push({ key: K.use, t: u.verb, col: '#2f6e22', img: vp.hint });
+    else if (u && u.warn) L.push({ t: u.warn, col: '#b23a26' });
+    if (T.talk) L.push({ key: K.talk, t: T.talk, col: '#6a43b0' });
+    if (T.warn) L.push({ t: T.warn, col: '#b23a26' });
+    if (T.hint) L.push({ t: T.hint, col: '#2f6e22' });
     return L;
   }
   function tileLabel(vp, A, t, toS, me, fs0, far, k) {
     const T = far ? vp.hoverTile : vp.tile, tg = far ? vp.hover : vp.target;
     if (T.plain && (far || vp.moving)) return;          // plain grass: only when standing still
     const L = tileLines(vp, T, far);
-    const fs = Math.round(Math.max(14, Math.min(19, vp.k * .27)) * (far ? .9 : 1));
-    const lh = fs * 1.5, padX = fs * .7, padY = fs * .45, ic = fs * 1.25;
+    const fs = Math.round(Math.max(13, Math.min(17, vp.k * .25)) * (far ? .9 : 1));
+    const lh = fs * 1.42, padX = fs * .65, padY = fs * .4, ic = fs * 1.2;
     let w = 0;
     L.forEach(l => {
       g.font = `${l.b ? 700 : 600} ${l.b ? fs + 1 : fs}px Rubik, Fredoka, sans-serif`;
@@ -936,7 +935,7 @@
     let x, y;
     if (Math.abs(dy) >= Math.abs(dx)) { x = cx - w / 2; y = dy < 0 ? Math.min(cy - k * .6, pb.y0 - 6) - h : Math.max(cy + k * .6, pb.y1 + 6); }
     else { y = cy - h / 2 - k * .2; x = dx > 0 ? cx + k * .6 : cx - k * .6 - w; }
-    const top = vp.y + (vp.splitTop || 50), bottom = vp.y + vp.h - (vp.bottomPad || 150);
+    const top = vp.y + (vp.splitTop || 50), bottom = vp.y + vp.h - (vp.labelPad || vp.bottomPad || 150);
     x = clamp(x, vp.x + 8, vp.x + vp.w - w - 8); y = clamp(y, top, Math.max(top, bottom - h));
     // still on top of the farmer? flip to the other side of them
     if (x < pb.x1 && x + w > pb.x0 && y < pb.y1 && y + h > pb.y0) {
@@ -944,24 +943,24 @@
       x = clamp(x, vp.x + 8, vp.x + vp.w - w - 8); y = clamp(y, top, Math.max(top, bottom - h));
     }
     g.globalAlpha = far ? .9 : 1;
-    g.fillStyle = 'rgba(10,6,4,.3)'; rr(g, x + 1, y + 5, w, h, 14); g.fill();
-    const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, 'rgba(66,48,34,.96)'); gr.addColorStop(1, 'rgba(40,28,20,.96)');
-    g.fillStyle = gr; rr(g, x, y, w, h, 14); g.fill();
-    g.strokeStyle = far ? 'rgba(255,228,185,.35)' : (me ? me.color : '#ffd36b'); g.lineWidth = far ? 1.5 : 2.5; g.stroke();
-    g.strokeStyle = 'rgba(255,255,255,.1)'; g.lineWidth = 1; rr(g, x + 3, y + 2, w - 6, h - 4, 12); g.stroke();
+    g.fillStyle = 'rgba(60,40,10,.16)'; rr(g, x, y + 4, w, h, 12); g.fill();
+    const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, 'rgba(255,253,247,.97)'); gr.addColorStop(1, 'rgba(248,239,222,.97)');
+    g.fillStyle = gr; rr(g, x, y, w, h, 12); g.fill();
+    g.strokeStyle = far ? 'rgba(110,80,40,.3)' : (me ? me.color : '#e8a838'); g.lineWidth = far ? 1.5 : 2.5; g.stroke();
     g.textAlign = 'left'; g.textBaseline = 'middle';
     L.forEach((l, i) => {
       let lx = x + padX; const ly = y + padY + lh * i + lh / 2;
       if (l.key) {
         g.font = `700 ${fs - 2}px Rubik, Fredoka, sans-serif`;
-        g.fillStyle = '#a88a5c'; rr(g, lx, ly - fs * .62 + 2, l.kw, fs * 1.24, 6); g.fill();
-        g.fillStyle = '#fff6e4'; rr(g, lx, ly - fs * .62, l.kw, fs * 1.24, 6); g.fill();
+        g.fillStyle = '#c9ab78'; rr(g, lx, ly - fs * .62 + 2, l.kw, fs * 1.24, 6); g.fill();
+        g.fillStyle = '#ffffff'; rr(g, lx, ly - fs * .62, l.kw, fs * 1.24, 6); g.fill();
+        g.strokeStyle = 'rgba(110,80,40,.25)'; g.lineWidth = 1; g.stroke();
         g.fillStyle = '#2a1a0e'; g.textAlign = 'center'; g.fillText(l.key, lx + l.kw / 2, ly + 1); g.textAlign = 'left';
         lx += l.kw + 6;
       }
       if (l.img) { g.drawImage(l.img, lx, ly - ic / 2, ic, ic); lx += ic + 6; }
       g.font = `${l.b ? 700 : 600} ${l.b ? fs + 1 : fs}px Rubik, Fredoka, sans-serif`;
-      g.fillStyle = l.col || '#fff7ea'; g.fillText(l.t, lx, ly + 1);
+      g.fillStyle = l.col || '#2e2416'; g.fillText(l.t, lx, ly + 1);
     });
     g.globalAlpha = 1;
   }

@@ -318,7 +318,7 @@ W3.beginFrame = function (now, views) {
   if (want !== shadowsOn) { shadowsOn = want; renderer.shadowMap.enabled = want; areas.forEach(AS => AS.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); })); }
   renderer.info.reset();
   renderer.setScissor(0, 0, W, H); renderer.setViewport(0, 0, W, H);
-  renderer.setClearColor(0x14202e, 1); renderer.clear();
+  renderer.setClearColor(0xf1e6cf, 1); renderer.clear();   // the thin gaps between split-screen views: warm cream
   trackPerf(now);
 };
 W3.view = function (vp, f, A, now, dt) {
