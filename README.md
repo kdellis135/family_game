@@ -9,7 +9,7 @@ Browser games for the whole family to play together on one computer: up to 4 pla
 | Game | Type | Players |
 |------|------|---------|
 | 🏝️ **Island of Wonders** | Party board game (Mario-Party style) on a 3D island. Pick your path across a branching island map, buy ⭐ Stars, use magic items, play a real-time mini-game after every round, team up against bosses, and collect stamps and hats in your Island Passport. Play alone with friendly 🤖 CPU island buddies (Easy/Normal), or solo against 🎯 target scores. One computer or online. Nobody is ever knocked out, and everyone gets an award. | 1–4 |
-| 🏎️ **Rainbow Rally** | 3D kart racing. 1–4 racers on one computer (split screen, keyboard or gamepads), or online across several computers. Pick a ride in your colour and style it in the garage, switch between chase, far and in-car cameras, drift, boost, grab mystery boxes and dodge silly bananas on 4 themed tracks. Players who fall behind get catch-up help, and everyone gets an award on the podium. | 1–4 |
+| 🏎️ **Rainbow Rally** | 3D kart racing. 1–4 racers on one computer (split screen, keyboard or gamepads), or online across several computers. Pick a ride in your colour and style it in the garage, switch between chase, far and in-car cameras, drift, fill your boost meter and fire a rainbow boost, grab mystery boxes and dodge silly bananas on 4 themed tracks. Players who fall behind get catch-up help, and everyone gets an award on the podium. | 1–4 |
 | ✈️ **Sky Squad** | Co-op 3D aircraft shooter. 1–4 pilots on one keyboard, online, or both. Fly over farmland, a stormy city, a sea full of islands, candy land and outer space, pop silly robots into stars and coins, rescue teammates, upgrade planes in the hangar (with a turning 3D preview) and beat 5 big bosses together. Easy mode is made for young kids. | 1–4 |
 | 🌻 **Puddlewick Farm** | Cozy co-op farming in a 3D miniature world. Grow 20+ crops through the seasons, raise animals and a pet, fish, explore 30 floors of the Glitter Caves, make friends in town, fill the lantern bundles and enjoy festivals. Day and night, rain and snow. Split screen for up to 4 on one computer, online across computers, and the farm is saved. | 1–4 |
 
@@ -84,10 +84,11 @@ Everything fun to tweak is in [`games/rainbow-rally/track-data.js`](games/rainbo
 
 - **Tracks**: add your own. Draw the road as a list of points on a 1000 × 700 grid, pick colours and 3D decorations (palm trees, cupcakes, snowmen, rockets…), and place boost pads, coins, mystery boxes and slip patches. The step-by-step guide is at the top of the file.
 - **Driving and kindness**: top speed, grip, drift boosts and catch-up help for players who fall behind (`tuning`)
-- **Cameras**: the Chase, Far chase and In-car views, the look-back glance and how fast the camera glides between them (`tuning.view`). Each player switches views with their camera key (Q, /, U or numpad 7; gamepad Y) and holds their look-back key (E, ., O or numpad 9; gamepad X). The chosen view is remembered per player.
+- **Boost meter**: how fast the meter fills (by itself, from drifting, from coins, and faster for players who are behind), and how strong and long a boost is (`tuning.boostMeter`). Each player boosts with their boost key (Space, Enter, H or numpad 0; mouse: scroll; gamepad RB) once the meter is full.
+- **Cameras**: the Chase, Far chase and In-car views, the look-back glance, how much the in-car view leans and bounces, and how fast the camera glides between them (`tuning.view`). Each player switches views with their camera key (Q, /, U or numpad 7; gamepad Y) and holds their look-back key (E, ., O or numpad 9; gamepad X). The chosen view is remembered per player.
 - **Rides**: names and 3D models of the vehicles (`vehicles`). Each ride is painted in its player's colour, with a driver in a helmet on open karts (`seat`).
 - **Garage styles**: paint finish (gloss, metallic, matte, pearl), stripes, spoiler and wheels (`looks`). Players pick them in the garage, they're saved per player name and online everyone sees everyone's style. The kart drawing (shiny paint, numbers, lights, underglow, cockpit) is in `kart3d.js`.
-- **Keys**: each player's keyboard layout, including the camera and look-back keys (`controls`)
+- **Keys**: each player's keyboard layout, including the camera, look-back and boost keys (`controls`)
 - **Mystery box items, finish messages and awards** (`items`, `finishMessages`, `awards`)
 
 ## ✏️ Changing Sky Squad
@@ -99,6 +100,8 @@ stage-data.js   ✏️ all the content: stages, waves, events, enemies, bosses, 
                    (step-by-step guides for adding a stage, an enemy and a boss are at the top)
 world3d.js      the 3D view (Three.js): scenery, camera, lights, explosions, quality setting.
                    ✏️ WORLDS at the top: the scenery under each stage (ground, models, clouds, colours)
+scenery3d.js    the land, sea, clouds and space far below: streamed farmland/city/candy land that
+                   never repeats, a wave shader with foam and glints, layered clouds with shadows, nebulas
 actors3d.js     3D planes, enemies, bosses and pickups, built from simple shapes in code
 game.js         game logic, waves, online sync, screens and HUD (the 2D canvas on top draws the
                    enemy bullets, warnings and labels, so bullets always stay the clearest thing)
@@ -107,7 +110,7 @@ assets/         3D scenery models (Kenney, CC0; see assets/CREDITS.txt)
 ```
 
 - **Stages**: theme colours, enemy waves (`waves`), surprises like gift balloons, coin showers, lightning storms and warp speed (`events`), and which boss comes at the end (`stages`)
-- **Scenery**: what you fly over in each stage, how many trees, buildings, boats and clouds, and the colour of the air (`WORLDS` in `world3d.js`)
+- **Scenery**: what you fly over in each stage, the cloud layers and their shadows, the sea colours, boats and the colour of the air (`WORLDS` in `world3d.js`; the land and sea painting itself is in `scenery3d.js`)
 - **Enemies**: look, colour, health, how they fly and how they shoot (`enemies`)
 - **Bosses**: health, phases and their attacks, with how long the warning lasts before each attack (`bosses`)
 - **Difficulty**: hearts, bullet speed, how many bullets, warning time, respawn time for Easy / Normal / Hard (`difficulties`)
