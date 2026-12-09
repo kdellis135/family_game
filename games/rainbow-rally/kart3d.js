@@ -7,7 +7,7 @@
  *     the player's emoji on the back of the helmet / on the roof
  *   - spoilers and wheel styles from the garage
  *   - one "lights" mesh per kart: head lights, brake lights, neon underglow, headlight beams
- *   - the cockpit for the in-car camera: hood, dashboard, steering wheel with gloves, speedometer
+ *   - the cockpit for the in-car camera: a slim strip of hood tip, dashboard and steering wheel (with a speed + boost display)
  *
  * Kart models face +X (front), Y is up; a kart is ~44 long.
  */
@@ -385,56 +385,77 @@ export function makeEnv(colors) {
 }
 
 // ------------------------------------------------------------------ the cockpit (in-car view), drawn in camera space on top of the world
+// Only a slim strip at the bottom edge: the top of the steering wheel (with a little speed + boost
+// display), a low dashboard with a trim in the player's colour, the tip of the hood and a bobble-head.
+// Units: the rig's origin is the bottom-centre of the view at COCKPIT.depth in front of the cockpit
+// camera (vertical field of view COCKPIT.fov), so it always hugs the bottom edge. +y is up, +z is
+// towards the driver. world3d.js shrinks the whole rig for narrow (split screen) views.
+export const COCKPIT = { fov: 50, depth: 24 };
 export function makeCockpit(color, avatar, env) {
   const q = ctx.Q(), g = new THREE.Group();
   const paint = litMaterial(q, { rough: .3, metal: .1, coat: 1, shin: 90, spec: 0x555555 }, env);
   paint.vertexColors = false; paint.color = col(color);
-  const dark = new THREE.MeshLambertMaterial({ color: '#232842' }), darker = new THREE.MeshLambertMaterial({ color: '#171a2e' });
-  const glove = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+  const dash = new THREE.MeshPhongMaterial({ color: '#1d2240', shininess: 30, specular: 0x2a2f55 });
+  const darker = new THREE.MeshLambertMaterial({ color: '#14172b' });
+  const rim = new THREE.MeshPhongMaterial({ color: '#1a1d33', shininess: 60, specular: 0x444a70 });
+  const glove = new THREE.MeshPhongMaterial({ color: '#f4f6fb', shininess: 20, specular: 0x222222 });
   const jersey = new THREE.MeshLambertMaterial({ color: col(color).lerp(col('#1f2440'), .45) });
+  const stripe = new THREE.MeshLambertMaterial({ color: '#fff7ea' });
   const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, parent = g) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); parent.add(m); return m; };
-  // hood: a long wedge in the player's paint, narrower and lower at the nose, with a stripe
-  const hg = new THREE.BoxGeometry(30, 2.4, 56, 1, 1, 3), hp = hg.attributes.position;
-  for (let i = 0; i < hp.count; i++) { const z = hp.getZ(i), t = (z + 28) / 56; hp.setX(i, hp.getX(i) * (.55 + .45 * t)); hp.setY(i, hp.getY(i) - 3.2 * (1 - t)); }
-  hg.computeVertexNormals();
-  add(hg, paint, 0, -13, -54);
-  const sg = new THREE.BoxGeometry(4, .4, 56, 1, 1, 3), sp = sg.attributes.position;
-  for (let i = 0; i < sp.count; i++) { const t = (sp.getZ(i) + 28) / 56; sp.setY(i, sp.getY(i) - 3.2 * (1 - t)); }
-  add(sg, new THREE.MeshLambertMaterial({ color: '#fff7ea' }), 0, -11.65, -54);
-  // dashboard with a coloured trim
-  add(new THREE.BoxGeometry(80, 8, 10), dark, 0, -14.6, -25, -.1);
-  add(new THREE.BoxGeometry(80, 1.3, 1.2), paint, 0, -10.9, -30.2, -.1);
-  // three little buttons, so the dashboard isn't just a plain slab
-  ['#ff5a6e', '#ffd84d', '#3ee08b'].forEach((c, i) => add(new THREE.SphereGeometry(.42, 10, 8), new THREE.MeshBasicMaterial({ color: c }), -9 - i * 1.5, -13.2, -19.9));
-  // speedometer + boost gauge (a canvas, redrawn a few times a second)
-  const gc = document.createElement('canvas'); gc.width = 256; gc.height = 160;
-  const gt = new THREE.CanvasTexture(gc); gt.colorSpace = THREE.SRGBColorSpace;
-  const gauge = add(new THREE.PlaneGeometry(10, 6.25), new THREE.MeshBasicMaterial({ map: gt, transparent: true }), 13.5, -6.4, -23.6, -.28, -.2);
-  add(new THREE.BoxGeometry(11, 7.2, 1), darker, 13.5, -6.55, -24.2, -.28, -.2);
-  // bobble-head buddy with the player's emoji
+
+  // hood: a tapered slab in the player's paint that peeks out just above the dashboard, with a stripe
+  const hood = new THREE.Shape();
+  hood.moveTo(-6.5, 0); hood.lineTo(6.5, 0); hood.lineTo(3.6, 12.4); hood.quadraticCurveTo(0, 14, -3.6, 12.4); hood.closePath();
+  const hg = new THREE.ExtrudeGeometry(hood, { depth: .6, bevelEnabled: false, curveSegments: 8 });
+  hg.rotateX(-Math.PI / 2); hg.translate(0, -.6, 0);   // lie flat, pointing away from the driver (-z)
+  add(hg, paint, 0, -1.6, -2.5, .13);
+  const sg = new THREE.PlaneGeometry(1.3, 13.4); sg.rotateX(-Math.PI / 2); sg.translate(0, .02, -6.7);
+  add(sg, stripe, 0, -1.6, -2.5, .13);
+
+  // dashboard: a low dark cowl across the whole view, a bit higher in the middle, with a paint trim on top
+  const W = 40, top = x => 1.95 + .4 * Math.pow(Math.max(0, 1 - (x / 9) ** 2), 2);
+  const shape = (y0, y1) => {
+    const s = new THREE.Shape(); s.moveTo(-W, y0(-W));
+    for (let i = 0; i <= 48; i++) { const x = -W + 2 * W * i / 48; s.lineTo(x, y1(x)); }
+    for (let i = 48; i >= 0; i--) { const x = -W + 2 * W * i / 48; s.lineTo(x, y0(x)); }
+    return s;
+  };
+  add(new THREE.ExtrudeGeometry(shape(() => -3, top), { depth: 2, bevelEnabled: false, curveSegments: 1 }), dash, 0, 0, -1.5);
+  add(new THREE.ExtrudeGeometry(shape(x => top(x) - .34, x => top(x) + .02), { depth: .15, bevelEnabled: false, curveSegments: 1 }), paint, 0, 0, .52);
+  // a soft highlight line just under the trim, so the dash reads as a curved surface
+  add(new THREE.ExtrudeGeometry(shape(x => top(x) - .62, x => top(x) - .5), { depth: .1, bevelEnabled: false, curveSegments: 1 }), new THREE.MeshBasicMaterial({ color: '#3a4274' }), 0, 0, .52);
+
+  // bobble-head buddy with the player's emoji, on the left of the dash
   const decal = decalTexture(1, color, avatar);
-  const bob = add(badgeGeometry(4.6), new THREE.MeshBasicMaterial({ map: decal, transparent: true, alphaTest: .05 }), -14.5, -6.6, -24);
-  add(new THREE.CylinderGeometry(.22, .22, 2.6, 5), darker, -14.5, -9.1, -24);
-  // steering wheel with gloves
-  const wheel = new THREE.Group(); wheel.position.set(0, -11.4, -18); wheel.rotation.x = -.45; g.add(wheel);
-  add(new THREE.TorusGeometry(4.4, .7, 8, 28), darker, 0, 0, 0, 0, 0, 0, wheel);
-  add(new THREE.BoxGeometry(8.2, .8, .6), dark, 0, 0, 0, 0, 0, 0, wheel);
-  add(new THREE.BoxGeometry(.8, 4.2, .6), dark, 0, -2.1, 0, 0, 0, 0, wheel);
-  add(new THREE.CylinderGeometry(1.6, 1.6, .9, 16), paint, 0, 0, .2, Math.PI / 2, 0, 0, wheel);
-  add(badgeGeometry(2.5), new THREE.MeshBasicMaterial({ map: decal, transparent: true, alphaTest: .05 }), 0, 0, .7, 0, 0, 0, wheel);
+  const bob = add(badgeGeometry(1.7), new THREE.MeshBasicMaterial({ map: decal, transparent: true, alphaTest: .05 }), -12.5, top(-12.5) + 1.45, -.4);
+  add(new THREE.CylinderGeometry(.1, .1, 1, 5), darker, -12.5, top(-12.5) + .4, -.4);
+  add(new THREE.CylinderGeometry(.45, .55, .26, 12), darker, -12.5, top(-12.5) + .02, -.4);
+
+  // steering wheel: only its top half shows; gloves at ten-to-two and a little display between them
+  const wheel = new THREE.Group(); wheel.position.set(0, 1.5, 3.2); wheel.rotation.x = -.42; g.add(wheel);
+  const R = 2.9;
+  add(new THREE.TorusGeometry(R, .42, 10, 40), rim, 0, 0, 0, 0, 0, 0, wheel);
+  add(new THREE.TorusGeometry(R, .14, 6, 40, Math.PI * .5), paint, 0, 0, .3, 0, 0, Math.PI * .25, wheel);   // a stripe of paint across the top
+  add(new THREE.BoxGeometry(.5, .9, .5), new THREE.MeshBasicMaterial({ color: '#fff7ea' }), 0, R, .05, 0, 0, 0, wheel);   // the "straight ahead" mark
+  add(new THREE.BoxGeometry(R * 2 - .4, .7, .5), rim, 0, -.2, -.1, 0, 0, 0, wheel);
+  // the display: speed and the boost meter (a canvas, redrawn a few times a second)
+  const gc = document.createElement('canvas'); gc.width = 256; gc.height = 112;
+  const gt = new THREE.CanvasTexture(gc); gt.colorSpace = THREE.SRGBColorSpace; gt.anisotropy = 4;
+  add(new THREE.BoxGeometry(3.4, 1.62, .5), darker, 0, .95, -.05, 0, 0, 0, wheel);
+  const gauge = add(new THREE.PlaneGeometry(3.15, 1.38), new THREE.MeshBasicMaterial({ map: gt, transparent: true }), 0, .95, .22, 0, 0, 0, wheel);
   // gloves hold the wheel; the arms come up from below the screen and follow the gloves (see poseArms)
-  const armGeo = new THREE.CapsuleGeometry(1.15, 1, 2, 8);
+  const armGeo = new THREE.CapsuleGeometry(.75, 1, 2, 8);
   const arms = [-1, 1].map(s => {
-    const a = s < 0 ? Math.PI * .82 : Math.PI * .18, x = Math.cos(a) * 4.4, y = Math.sin(a) * 4.4;
-    const gl = add(new THREE.SphereGeometry(1.35, 12, 10), glove, x, y, .5, 0, 0, 0, wheel); gl.scale.set(1.05, 1.2, 1);
-    add(new THREE.CylinderGeometry(1.1, 1.2, 1.1, 10), paint, x + s * .3, y - 1.25, .9, .5, 0, s * .4, wheel);
+    const a = s < 0 ? Math.PI * .8 : Math.PI * .2, x = Math.cos(a) * R, y = Math.sin(a) * R;
+    const gl = add(new THREE.SphereGeometry(.72, 14, 10), glove, x, y, .3, 0, 0, 0, wheel); gl.scale.set(1.05, 1.3, .95);
+    add(new THREE.CylinderGeometry(.6, .68, .6, 10), paint, x + s * .2, y - .78, .5, .5, 0, s * .4, wheel);
     const arm = add(armGeo, jersey, 0, 0, 0);
-    return { arm, cuff: new THREE.Vector3(x + s * .5, y - 1.9, 1.1), shoulder: new THREE.Vector3(s * 10, -21, 1) };
+    return { arm, cuff: new THREE.Vector3(x + s * .3, y - 1.3, .7), shoulder: new THREE.Vector3(s * 7.5, -6, 5) };
   });
   // bubble shield: a soft blue tint around you
-  const shield = add(new THREE.SphereGeometry(60, 16, 12), new THREE.MeshBasicMaterial({ color: '#6fd0ff', transparent: true, opacity: .13, side: THREE.BackSide, depthWrite: false }), 0, 0, 0);
+  const shield = add(new THREE.SphereGeometry(60, 16, 12), new THREE.MeshBasicMaterial({ color: '#6fd0ff', transparent: true, opacity: .13, side: THREE.BackSide, depthWrite: false }), 0, 11, 20);
   shield.visible = false;
-  const rig = { group: g, wheel, arms, gauge, gc, gt, bob, bobBase: bob.position.y, shield, decal, lastDraw: -1, key: '', bobY: 0, bobV: 0, mats: [paint, dark, darker, glove, jersey] };
+  const rig = { group: g, wheel, arms, gauge, gc, gt, bob, bobBase: bob.position.y, shield, decal, lastDraw: -1, key: '', bobY: 0, bobV: 0 };
   rig.dispose = () => { g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); gt.dispose(); decal.dispose(); };
   return rig;
 }
@@ -448,29 +469,48 @@ export function poseArms(rig) {
     const len = _b.length();
     A.arm.position.copy(A.shoulder).addScaledVector(_b, .5);
     A.arm.quaternion.setFromUnitVectors(_up, _b.divideScalar(len));
-    A.arm.scale.set(1, (len - 1.2) / 3.3, 1);
+    A.arm.scale.set(1, (len - .8) / 2.5, 1);
   });
 }
-export function drawGauge(rig, speed, boost, driftHot, drifting, maxSpeed) {
-  const g = rig.gc.getContext('2d'), W = 256, H = 160;
-  const kmh = Math.round(Math.abs(speed) / 4), key = kmh + '|' + boost + '|' + driftHot + '|' + drifting;
+// the little display on the steering wheel: speed on the left, the boost meter on the right
+export function drawGauge(rig, speed, energy, boosting, driftHot, maxSpeed, t) {
+  const g = rig.gc.getContext('2d'), W = 256, H = 112;
+  const kmh = Math.round(Math.abs(speed) / 4), full = energy >= 1, e = Math.round(clamp(energy, 0, 1) * 40);
+  const blink = full || boosting ? Math.floor(t * 4) % 2 : 0;
+  const key = kmh + '|' + e + '|' + boosting + '|' + driftHot + '|' + blink;
   if (key === rig.key) return; rig.key = key;
   g.clearRect(0, 0, W, H);
-  g.fillStyle = '#10142a'; g.beginPath(); g.roundRect ? g.roundRect(4, 4, W - 8, H - 8, 22) : g.rect(4, 4, W - 8, H - 8); g.fill();
-  const cx = 86, cy = 84, R = 62, a0 = Math.PI * .8, a1 = Math.PI * 2.2, f = clamp(Math.abs(speed) / (maxSpeed * 1.5), 0, 1);
-  g.lineCap = 'round'; g.lineWidth = 12; g.strokeStyle = 'rgba(255,255,255,.13)'; g.beginPath(); g.arc(cx, cy, R, a0, a1); g.stroke();
-  const gr = g.createLinearGradient(cx - R, 0, cx + R, 0); gr.addColorStop(0, '#3ee08b'); gr.addColorStop(.6, '#ffd84d'); gr.addColorStop(1, '#ff5a3d');
-  g.strokeStyle = gr; g.beginPath(); g.arc(cx, cy, R, a0, a0 + (a1 - a0) * f); g.stroke();
-  const na = a0 + (a1 - a0) * f; g.lineWidth = 5; g.strokeStyle = '#ffffff'; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(na) * (R - 14), cy + Math.sin(na) * (R - 14)); g.stroke();
-  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(cx, cy, 7, 0, TAU); g.fill();
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); };
+  g.fillStyle = '#0b0e22'; rr(2, 2, W - 4, H - 4, 18); g.fill();
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = '800 34px "Unbounded", "Arial Black", sans-serif'; g.fillText(String(kmh), cx, cy + 40);
-  g.font = '700 14px "Rubik", Arial, sans-serif'; g.fillStyle = 'rgba(255,255,255,.6)'; g.fillText('km/h', cx, cy + 64);
-  const pill = (y, txt, on, c) => {
-    g.fillStyle = on ? c : 'rgba(255,255,255,.1)'; g.beginPath(); g.roundRect ? g.roundRect(170, y, 74, 30, 15) : g.rect(170, y, 74, 30); g.fill();
-    g.fillStyle = on ? '#10142a' : 'rgba(255,255,255,.4)'; g.font = '800 14px "Rubik", Arial, sans-serif'; g.fillText(txt, 207, y + 16);
-  };
-  pill(30, 'BOOST', boost, '#ff9a1f');
-  pill(72, 'DRIFT', drifting || driftHot, driftHot ? '#ff9a1f' : '#4fc3ff');
+  // speed
+  g.fillStyle = boosting ? '#ffd29a' : '#ffffff'; g.font = '800 54px "Unbounded", "Arial Black", sans-serif'; g.fillText(String(kmh), 74, 50);
+  g.fillStyle = 'rgba(255,255,255,.5)'; g.font = '700 15px "Rubik", Arial, sans-serif'; g.fillText('km/h', 74, 90);
+  // a row of speed lights across the top, like a real racing wheel
+  const f = clamp(Math.abs(speed) / (maxSpeed * 1.4), 0, 1);
+  for (let i = 0; i < 10; i++) {
+    const on = i < Math.round(f * 10);
+    g.fillStyle = on ? (i < 5 ? '#3ee08b' : i < 8 ? '#ffd84d' : '#ff5a3d') : 'rgba(255,255,255,.1)';
+    g.beginPath(); g.arc(18 + i * 13.5, 12, 4, 0, TAU); g.fill();
+  }
+  // boost meter: a vertical rainbow bar with a bolt
+  const bx = 160, by = 16, bw = 80, bh = 80;
+  g.fillStyle = 'rgba(255,255,255,.08)'; rr(bx, by, bw, bh, 14); g.fill();
+  const lvl = boosting ? 1 : e / 40;
+  if (lvl > 0) {
+    g.save(); rr(bx, by, bw, bh, 14); g.clip();
+    const gr = g.createLinearGradient(0, by + bh, 0, by);
+    if (boosting) { gr.addColorStop(0, '#ff3d6e'); gr.addColorStop(.6, '#ff7a2a'); gr.addColorStop(1, '#ffe066'); }
+    else { gr.addColorStop(0, '#35c4ff'); gr.addColorStop(.4, '#8f6bff'); gr.addColorStop(.7, '#ff5fb4'); gr.addColorStop(1, '#ffb020'); }
+    g.fillStyle = gr; g.fillRect(bx, by + bh * (1 - lvl), bw, bh * lvl);
+    g.restore();
+  }
+  if (full && !boosting) { g.strokeStyle = blink ? '#ffffff' : '#ffd84d'; g.lineWidth = 5; rr(bx + 2.5, by + 2.5, bw - 5, bh - 5, 12); g.stroke(); }
+  // bolt
+  g.save(); g.translate(bx + bw / 2, by + bh / 2); g.scale(2.3, 2.3); g.translate(-12, -12);
+  g.fillStyle = full || boosting ? '#ffffff' : 'rgba(255,255,255,.55)';
+  g.beginPath(); g.moveTo(13, 2); g.lineTo(5, 13.5); g.lineTo(11, 13.5); g.lineTo(10, 22); g.lineTo(19, 10); g.lineTo(12.5, 10); g.closePath(); g.fill();
+  g.restore();
+  if (driftHot) { g.fillStyle = '#ff9a1f'; g.beginPath(); g.arc(140, 98, 6, 0, TAU); g.fill(); }
   rig.gt.needsUpdate = true;
 }

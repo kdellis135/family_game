@@ -26,7 +26,7 @@ export function mount(el) {
   mapEl = root.querySelector('.hud-map'); mapCv = mapEl.querySelector('canvas');
   board = root.querySelector('.hud-board');
 }
-export function reset() { floats.length = 0; for (const k in itemState) delete itemState[k]; hv.forEach(h => h.el.remove()); hv = []; layoutKey = ''; }
+export function reset() { floats.length = 0; for (const k in itemState) delete itemState[k]; for (const k in meterFx) delete meterFx[k]; hv.forEach(h => h.el.remove()); hv = []; layoutKey = ''; }
 
 // ------------------------------------------------------------------ layout
 let layoutKey = '';
@@ -51,6 +51,11 @@ export function layout(R, views, W, H, blank) {
       <div class="hv-msg"></div>
       <div class="hv-bottom">
         <div class="hv-keys"></div>
+        <div class="hv-boost" style="--e:0">
+          <span class="bz-ic">${ic('turbo')}</span>
+          <span class="bz-bar"><i class="bz-fill"></i><i class="bz-ticks"></i><i class="bz-glint"></i><b class="bz-txt">Boost</b></span>
+          <span class="bz-key"></span>
+        </div>
         <div class="hv-pos"><span class="uk-badge av" style="--c:${v.car.color}">${v.car.avatar}</span><b class="n">1</b><sup class="sx">st</sup><span class="of"></span></div>
       </div>
       <div class="hv-tags"></div>`;
@@ -117,6 +122,12 @@ export function float(id, text, color, own) {
   floats.push({ id, text, color, t: 0, life: own ? 1.3 : 1.8, own: !!own });
 }
 export function itemGot(id, item) { itemState[id] = { item, t: 0 }; }
+// boost meter moments: the meter just filled up, a boost just fired, a press before the meter was full
+const meterFx = {};         // carId -> {ready, boosted, nope} (performance.now() of the moment)
+const mark = (id, k) => { (meterFx[id] || (meterFx[id] = {}))[k] = performance.now(); };
+export function ready(id) { mark(id, 'ready'); }
+export function boosted(id) { mark(id, 'boosted'); }
+export function nope(id) { mark(id, 'nope'); }
 
 // ------------------------------------------------------------------ per frame
 const keyHint = (lp, c) => {
@@ -127,6 +138,41 @@ const keyHint = (lp, c) => {
     (L.some(l => l.mouse) ? '<span class="grp"><em>or 🖱️</em></span>' : '') +
     (L.some(l => l.show.cam) ? `<span class="grp">${kb(k('cam'))}<em>view</em></span><span class="grp">${kb(k('back'))}<em>look back</em></span>` : '');
 };
+const boostKeys = lp => {
+  const L = lp.layouts.map(i => D.controls[i]);
+  return L.map(l => `<span class="uk-kbd">${esc(l.show.boost || '')}</span>`).join('') + (L.some(l => l.mouse) ? '<span class="bz-or">🖱️</span>' : '');
+};
+const BOOST_TIME = (T.boostMeter && T.boostMeter.boostTime) || 2;
+function drawMeter(h, c, lp, dt) {
+  const el = h.q('.hv-boost'), fx = meterFx[c.id] || {}, now = performance.now();
+  // the shown level glides towards the real one (online it arrives ~20 times a second)
+  const real = clamp(c.energy || 0, 0, 1), full = real >= 1;
+  h.e = h.e == null ? real : real < h.e - .3 ? real : h.e + (real - h.e) * (1 - Math.exp(-10 * dt));
+  if (full) h.e = 1;
+  // while boosting the bar drains with the boost time that is left
+  const boosting = !!(c.nitro > 0);
+  if (boosting && !h.wasBoost) h.bt = 0;
+  h.wasBoost = boosting;
+  if (boosting) h.bt = (h.bt || 0) + dt;
+  const show = boosting ? clamp(1 - (h.bt || 0) / BOOST_TIME, 0, 1) : h.e;
+  if (h.last.e !== show.toFixed(3)) { h.last.e = show.toFixed(3); el.style.setProperty('--e', h.last.e); }
+  const state = boosting ? 'active' : full ? 'ready' : '';
+  if (h.last.bs !== state) {
+    h.last.bs = state;
+    el.classList.toggle('ready', state === 'ready'); el.classList.toggle('active', state === 'active');
+    setText(h, 'btxt', h.q('.bz-txt'), state === 'active' ? 'Zoom!' : state === 'ready' ? 'Ready!' : 'Boost');
+  }
+  // one-off animations: pop when it fills, burst when it fires, wiggle on an early press
+  for (const k of ['ready', 'boosted', 'nope']) {
+    if (fx[k] && fx[k] !== h.last['fx' + k]) {
+      h.last['fx' + k] = fx[k];
+      el.classList.remove('fx-' + k); void el.offsetWidth; el.classList.add('fx-' + k);
+    }
+    if (fx[k] && now - fx[k] > 900) el.classList.remove('fx-' + k);
+  }
+  setHtml(h, 'bkeys', h.q('.bz-key'), lp && !c.finished ? boostKeys(lp) : '');
+  el.classList.toggle('done', !!c.finished);
+}
 const setText = (h, key, el, v) => { if (h.last[key] !== v) { h.last[key] = v; el.textContent = v; } };
 const setHtml = (h, key, el, v) => { if (h.last[key] !== v) { h.last[key] = v; el.innerHTML = v; } };
 
@@ -173,6 +219,7 @@ export function update(R, views, localPlayers, dt, project) {
     const kh = h.q('.hv-keys');
     if (lp && !c.finished && R.phase !== 'done') setHtml(h, 'keys', kh, keyHint(lp, c)); else setHtml(h, 'keys', kh, '');
     kh.classList.toggle('soft', R.phase === 'race' && R.t > 8);
+    drawMeter(h, c, lp, dt);
     // name tags for the other cars + floating messages
     drawTags(h, vi, v, R, project);
   });

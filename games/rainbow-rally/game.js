@@ -17,7 +17,7 @@ import { clamp, lerp, TAU, wrapAng, buildTrack, sampleAt, locate } from './track
 import * as World from './world3d.js';
 import * as Hud from './hud.js';
 
-  const D = window.RACE_DATA, T = D.tuning;
+  const D = window.RACE_DATA, T = D.tuning, BM = T.boostMeter;
   const $ = id => document.getElementById(id);
   const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -118,6 +118,7 @@ import * as Hud from './hud.js';
       x: p.x - p.ty * off, y: p.y + p.tx * off, a: Math.atan2(p.ty, p.tx), vx: 0, vy: 0, vf: 0,
       s: ((tr.L - back) % tr.L), idx: p.i, dist: -back, lat: off, steer: 0,
       spin: 0, spinVis: 0, boost: 0, shield: 0, ghost: 0, padCd: 0, slipCd: 0, bumpCd: 0,
+      energy: BM.startEnergy, nitro: 0, fillK: 1, lastBn: null, botWait: 0,   // boost meter (see boostMeter in track-data.js)
       offroad: false, drifting: false, driftT: 0, wrongT: 0, stuckT: 0, rubber: 1,
       lapsDone: -1, lapStart: 0, lapTimes: [], finished: false, place: 0, finishTime: null, pos: k + 1, worstPos: k + 1,
       lane: (k % 3 - 1) * .6, seed: k * 1.7, skill: T.botSkill[k % T.botSkill.length], dropped: false,
@@ -203,6 +204,21 @@ import * as Hud from './hud.js';
         if (canSound('boost', .15)) tone(260, .4, 'triangle', .09, 0, 820);
         if (c && isMine(c) && c.human && canSound('whoosh', .5)) FX.play('whoosh');
         break;
+      case 'nitro': {
+        // the big boost from the meter: a rising "vrooom" + whoosh for your own car, a softer one for others
+        const own = c && c.human && isMine(c);
+        if (own || canSound('nitro', .4)) {
+          const v = own ? 1 : .45;
+          tone(150, .75, 'sawtooth', .05 * v, 0, 620); tone(300, .6, 'triangle', .07 * v, .04, 1250); tone(1250, .35, 'sine', .04 * v, .3, 1900);
+          if (own) FX.play('whoosh');
+        }
+        if (c) { Hud.boosted(c.id); World.boostBurst(c); }
+        break;
+      }
+      case 'ready':
+        if (c) Hud.ready(c.id);
+        if (c && c.human && isMine(c)) { tone(880, .14, 'triangle', .07); tone(1320, .22, 'triangle', .07, .1); Hud.float(c.id, '⚡ Boost ready!', '#ffd84d', true); }
+        break;
       case 'drift':
         if (canSound('drift', .15)) tone(520, .25, 'square', .04, 0, 1040);
         if (c) Hud.float(c.id, '✨ Drift boost!', '#6fd0ff');
@@ -242,7 +258,8 @@ import * as Hud from './hud.js';
     let m = T.maxSpeed * c.rubber;
     if (!c.human || c.robot) m *= c.skill;
     if (c.offroad) m *= c.boost > 0 ? .85 : T.offroadFactor;
-    if (c.boost > 0) m *= T.boostFactor;
+    if (c.nitro > 0) m *= Math.max(BM.boostFactor, T.boostFactor);
+    else if (c.boost > 0) m *= T.boostFactor;
     if (c.spin > 0) m *= T.spinSlow;
     if (c.finished) m *= .5;
     return m;
@@ -262,7 +279,7 @@ import * as Hud from './hud.js';
     const tr = R.track;
     const racing = R.phase === 'race';
     if (c.spin > 0) { c.spin = Math.max(0, c.spin - dt); c.spinVis = (1 - c.spin / T.spinTime) * TAU * 2; if (c.spin === 0) c.spinVis = 0; }
-    c.boost = Math.max(0, c.boost - dt); c.shield = Math.max(0, c.shield - dt); c.ghost = Math.max(0, c.ghost - dt);
+    c.boost = Math.max(0, c.boost - dt); c.nitro = Math.max(0, c.nitro - dt); c.shield = Math.max(0, c.shield - dt); c.ghost = Math.max(0, c.ghost - dt);
     c.padCd -= dt; c.slipCd -= dt; c.bumpCd -= dt;
 
     let up = false, down = false, steerIn = 0, analog = false;
@@ -302,7 +319,7 @@ import * as Hud from './hud.js';
     // holding a hard turn eases off the speed a little, so tight corners work without braking
     const maxS = topSpeed(c) * (1 - T.steerSlow * Math.abs(c.steer) * Math.min(1, speedFrac));
     const gas = racing && c.spin <= 0 && !down && (c.autoGas || up);
-    if (gas) { if (vf < maxS) vf = Math.min(maxS, vf + T.accel * (c.boost > 0 ? 1.8 : 1) * dt); }
+    if (gas) { if (vf < maxS) vf = Math.min(maxS, vf + T.accel * (c.nitro > 0 ? BM.boostAccel : c.boost > 0 ? 1.8 : 1) * dt); }
     else if (down && racing) { if (vf > 0) vf -= T.brake * dt; else vf = Math.max(-T.reverseMax, vf - T.reverseAccel * dt); }
     else vf *= Math.exp(-(c.spin > 0 ? 2.5 : T.coast) * dt);
     if (vf > maxS) vf = maxS + (vf - maxS) * Math.exp(-3 * dt);
@@ -369,6 +386,52 @@ import * as Hud from './hud.js';
     c.ghost = 1.6; c.stuckT = 0; c.spin = 0; c.spinVis = 0; c.wrongT = 0;
   }
 
+  // ------------------------------------------------------------------ boost meter
+  function addEnergy(c, amount) {
+    if (c.energy >= 1 || amount <= 0) return;
+    c.energy = Math.min(1, c.energy + amount);
+    if (c.energy >= 1) { c.botWait = lerp(BM.botWait[0], BM.botWait[1], Math.random()); emit('ready', { id: c.id }); }
+  }
+  // is the road ahead fairly straight? (robots save their boost for straights)
+  function straightAhead(c) {
+    const tr = R.track, a = sampleAt(tr, c.s + 60), b = sampleAt(tr, c.s + 360), d = sampleAt(tr, c.s + 700);
+    return a.tx * b.tx + a.ty * b.ty > .95 && a.tx * d.tx + a.ty * d.ty > .82;
+  }
+  function boostMeter(c, inp, dt, auto) {
+    if (R.phase !== 'race' || c.finished) return;
+    // fill: a little all the time, more while drifting (longer and tighter drifts give more),
+    // and faster for racers who are far behind (fillK, see rubberBand)
+    if (c.nitro <= 0 && c.energy < 1) {
+      let rate = BM.fillPerSec;
+      if (c.drifting) {
+        const tight = clamp((Math.abs(c.steer) - .75) / .25, 0, 1) * .5 + clamp((c.vf / T.maxSpeed - T.driftMinSpeed) / (1 - T.driftMinSpeed), 0, 1) * .5;
+        const long = clamp(c.driftT / BM.driftLongTime, 0, 1);
+        rate += BM.driftPerSec * (1 + BM.driftTight * tight) * (1 + BM.driftLong * long);
+      }
+      addEnergy(c, rate * c.fillK * dt);
+    }
+    // fire: people press their boost key (a press counter, so a quick tap is never lost online);
+    // robots wait a moment after filling up and then boost on a straight bit
+    let want = false, pressed = false;
+    const hin = c.human ? inputs[c.id] : null;
+    if (hin && hin.bn != null) {
+      if (c.lastBn == null) c.lastBn = hin.bn;
+      else if (hin.bn !== c.lastBn) { c.lastBn = hin.bn; pressed = true; }
+    }
+    if (auto) {
+      if (c.energy >= 1) {
+        c.botWait -= dt;
+        const humans = R.cars.filter(o => o.human && !o.robot && !o.finished);
+        const farAhead = !c.human && humans.length && c.dist > Math.max(...humans.map(o => o.dist)) + 150;   // a kind robot doesn't zoom away from everyone
+        want = c.botWait <= 0 && !farAhead && !c.offroad && c.vf > T.maxSpeed * .5 && (straightAhead(c) || c.botWait < -6);
+      }
+    } else want = pressed;
+    if (want && c.energy >= 1 && c.spin <= 0) {
+      c.energy = 0; c.nitro = BM.boostTime; c.boost = Math.max(c.boost, BM.boostTime); c.st.boosts++;
+      emit('nitro', { id: c.id });
+    }
+  }
+
   function spinOut(c, e) {
     if (c.spin > 0 || c.ghost > 0) return;
     if (c.shield > 0) { c.shield = 0; emit('shieldpop', { id: c.id }); return; }
@@ -402,7 +465,7 @@ import * as Hud from './hud.js';
         if (p.type === 'boost' && d2 < 40 * 40 && c.padCd <= 0) {
           c.boost = Math.max(c.boost, T.padBoostTime); c.padCd = .6; c.st.boosts++; emit('boost', { id: c.id });
         } else if (p.type === 'coin' && d2 < 28 * 28) {
-          p.on = false; p.timer = 8; c.st.coins++; emit('coin', { id: c.id, x: p.x | 0, y: p.y | 0 }); break;
+          p.on = false; p.timer = 8; c.st.coins++; addEnergy(c, BM.coin); emit('coin', { id: c.id, x: p.x | 0, y: p.y | 0 }); break;
         } else if (p.type === 'item' && d2 < 32 * 32) {
           p.on = false; p.timer = 3; giveItem(c); break;
         } else if (p.type === 'slip' && d2 < 36 * 36 && c.slipCd <= 0) {
@@ -457,6 +520,8 @@ import * as Hud from './hud.js';
         const gap = leader - c.dist;
         c.rubber = cars.length > 1 && gap < 30 ? 1 - T.leaderSlowdown : 1 + T.catchUpMax * clamp(gap / T.catchUpGap, 0, 1);
       }
+      // the boost meter fills faster for anyone far behind the leader (robots too, so they keep up with the family)
+      c.fillK = 1 + BM.catchUp * clamp((leader - c.dist) / T.catchUpGap, 0, 1);
     }
   }
 
@@ -521,8 +586,9 @@ import * as Hud from './hud.js';
     } else R.t += dt;
 
     for (const c of R.cars) {
-      const auto = !c.human || c.robot || c.finished;
-      physics(c, auto ? autopilot(c) : inputs[c.id], dt);
+      const auto = !c.human || c.robot || c.finished, inp = auto ? autopilot(c) : inputs[c.id];
+      physics(c, inp, dt);
+      boostMeter(c, inp, dt, auto);
     }
     if (R.phase !== 'race') return;
     collisions();
@@ -601,10 +667,11 @@ import * as Hud from './hud.js';
   function sendSnapshot() {
     if (role() !== 'host' || !R) return;
     const flags = c => (c.boost > 0 ? 1 : 0) | (c.shield > 0 ? 2 : 0) | (c.offroad ? 4 : 0) | (c.drifting ? 8 : 0) |
-      (c.ghost > 0 ? 16 : 0) | (c.finished ? 32 : 0) | (c.wrongT > 1.2 ? 64 : 0) | (c.driftT > T.driftBoostAfter ? 128 : 0);
+      (c.ghost > 0 ? 16 : 0) | (c.finished ? 32 : 0) | (c.wrongT > 1.2 ? 64 : 0) | (c.driftT > T.driftBoostAfter ? 128 : 0) | (c.nitro > 0 ? 256 : 0);
     Net.broadcast({
       t: 'snap', ph: R.phase, pz: R.paused, rt: Math.round(R.t * 10) / 10,
-      c: R.cars.map(c => [Math.round(c.x), Math.round(c.y), Math.round(c.a * 100), Math.round(c.vf), flags(c), Math.round(c.dist), c.pos, c.lapsDone, Math.round(c.spinVis * 10), c.place]),
+      c: R.cars.map(c => [Math.round(c.x), Math.round(c.y), Math.round(c.a * 100), Math.round(c.vf), flags(c), Math.round(c.dist), c.pos, c.lapsDone, Math.round(c.spinVis * 10), c.place,
+        c.energy >= 1 ? 100 : Math.floor(c.energy * 100)]),
       off: R.track.pickups.filter(p => !p.on).map(p => p.i),
       b: R.bananas.map(b => [Math.round(b.x), Math.round(b.y)]),
       ev: R.evq.splice(0),
@@ -623,6 +690,7 @@ import * as Hud from './hud.js';
       const c = R.cars[i]; if (!c) return;
       c.vf = a[3]; c.boost = a[4] & 1 ? 1 : 0; c.shield = a[4] & 2 ? 1 : 0; c.offroad = !!(a[4] & 4); c.drifting = !!(a[4] & 8);
       c.ghost = a[4] & 16 ? 1 : 0; c.finished = !!(a[4] & 32); c.wrongT = a[4] & 64 ? 2 : 0; c.driftT = a[4] & 128 ? 9 : 0;
+      c.nitro = a[4] & 256 ? 1 : 0; c.energy = (a[10] || 0) / 100;
       c.dist = a[5]; c.pos = a[6]; c.lapsDone = a[7]; c.place = a[9];
     });
     m.ev.forEach(([k, d]) => onEvent(k, d));
@@ -705,9 +773,25 @@ import * as Hud from './hud.js';
       k.l = k.l || b(14); k.r = k.r || b(15);
       k.u = k.u || b(0) || b(7) || b(12); k.d = k.d || b(1) || b(6) || b(13);
       if (b(9) && !lp.startHeld) togglePause(); lp.startHeld = b(9);
-      k.cam = b(3); k.back = b(2) || b(4);
+      k.cam = b(3); k.back = b(2) || b(4); k.boostPad = b(5);
     }
     return k;
+  }
+
+  // boost key: every press bumps a counter that goes to the host with the other keys,
+  // so a quick tap still counts online. Pressing before the meter is full just wiggles the meter.
+  let wheelTaps = 0;
+  function boostInput(lp, k) {
+    const tap = lp.layouts.some(li => (D.controls[li].boost || []).some(code => tapped.has(code)));
+    const pad = !!k.boostPad, wheel = wheelTaps > 0 && lp.layouts.some(li => D.controls[li].mouse);
+    if ((tap || (pad && !lp.boostHeld) || wheel) && R && !R.paused && R.phase === 'race') {
+      lp.bn = (lp.bn || 0) + 1;
+      const c = carById(lp.id);
+      if (c && !c.finished && c.energy < 1) { Hud.nope(lp.id); if (canSound('nope', .25)) tone(196, .09, 'triangle', .05, 0, 150); }
+    }
+    lp.boostHeld = pad;
+    k.bn = lp.bn || 0;
+    delete k.boostPad;
   }
 
   // camera keys are local only: each computer picks its own views
@@ -743,20 +827,22 @@ import * as Hud from './hud.js';
     localPlayers.forEach(lp => {
       const k = readInput(lp);
       cameraInput(lp, k);
+      boostInput(lp, k);
       if (isAuth()) { inputs[lp.id] = k; return; }
       const sig = JSON.stringify(k);
       if (sig !== lp.last || now - lp.lastT > 150) {
         if (now - lp.lastT > 25 || sig !== lp.last) { Net.send({ t: 'input', id: lp.id, k }); lp.last = sig; lp.lastT = now; }
       }
     });
-    tapped.clear();
+    tapped.clear(); wheelTaps = 0;
   }
 
-  const GAME_KEYS = new Set(D.controls.flatMap(c => [...c.up, ...c.down, ...c.left, ...c.right, ...(c.cam || []), ...(c.back || [])]));
+  const GAME_KEYS = new Set(D.controls.flatMap(c => [...c.up, ...c.down, ...c.left, ...c.right, ...(c.cam || []), ...(c.back || []), ...(c.boost || [])]));
   document.addEventListener('keydown', e => {
     if (/input|textarea|select/i.test(e.target.tagName)) return;
     if (e.code === 'Escape' && !$('game').hidden) { togglePause(); e.preventDefault(); return; }
-    if (!$('game').hidden && (GAME_KEYS.has(e.code) || e.code === 'Space')) e.preventDefault();
+    // (game keys never scroll or click; Enter / Space still work on the buttons of the pause and results screens)
+    if (!$('game').hidden && (GAME_KEYS.has(e.code) || e.code === 'Space') && !e.target.closest('.uk-modal, .rr-results')) e.preventDefault();
     keys.add(e.code); if (!e.repeat) tapped.add(e.code);
   });
   document.addEventListener('keyup', e => keys.delete(e.code));
@@ -768,6 +854,14 @@ import * as Hud from './hud.js';
   });
   document.addEventListener('mouseup', e => { if (e.button === 0) mouseL = false; if (e.button === 2) mouseR = false; if (e.button === 1) mouseM = false; });
   document.addEventListener('contextmenu', e => { if (!gameEl().hidden) e.preventDefault(); });
+  // mouse player: one scroll of the wheel = one boost press (a scroll sends many little events)
+  let lastWheel = 0;
+  document.addEventListener('wheel', e => {
+    if (gameEl().hidden || e.target.closest('.uk-modal, .rr-results')) return;
+    const now = performance.now();
+    if (now - lastWheel > 300) wheelTaps++;
+    lastWheel = now;
+  }, { passive: true });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && R && role() === 'local' && R.phase !== 'done' && !R.paused && !$('game').hidden) setPaused(true);
   });
@@ -841,7 +935,7 @@ import * as Hud from './hud.js';
     }
     updateRaceInfo();
     const mine = views.map(v => v.car);
-    Engine.set(Math.max(0, ...mine.map(c => Math.abs(c.vf || 0))), mine.some(c => c.boost > 0) ? 1 : 0,
+    Engine.set(Math.max(0, ...mine.map(c => Math.abs(c.vf || 0))), mine.some(c => c.nitro > 0) ? 1.7 : mine.some(c => c.boost > 0) ? 1 : 0,
       R.phase !== 'done' && !R.paused && !document.hidden);
   }
 
@@ -1005,6 +1099,8 @@ import * as Hud from './hud.js';
           <div class="g-keys">${layouts.map(li => keypadHtml(D.controls[li], pr.autoGas)).join('<span class="or">or</span>')}${layouts.some(li => D.controls[li].mouse) ? '<span class="or">or 🖱️ clicks</span>' : ''}</div>
           <button class="uk-toggle g-gas" aria-pressed="${pr.autoGas}"><span class="knob"></span><span>Auto-gas<small>${pr.autoGas ? 'just steer!' : `hold ${esc(D.controls[layouts[0]].show.up)} to go`}</small></span></button>
         </div>
+        <div class="g-boost"><span class="gb-ic">${ic('turbo')}</span><span class="gb-txt"><b>Boost</b><small>when your meter is full</small></span>
+          <span class="gb-keys">${layouts.map(li => `<span class="uk-kbd">${esc(D.controls[li].show.boost)}</span>`).join('<span class="or">or</span>')}${layouts.some(li => D.controls[li].mouse) ? '<span class="or">or 🖱️ scroll</span>' : ''}<span class="or">· 🎮 RB</span></span></div>
         <div class="g-style">
           ${styleRow('finish', 'Paint', D.looks.finish, lk.finish)}
           ${styleRow('stripe', 'Stripes', D.looks.stripe, lk.stripe)}

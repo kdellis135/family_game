@@ -6,7 +6,7 @@
  *  tuning     how the cars drive (speed, grip, boosts, catch-up help…) and the cameras
  *  vehicles   the rides players can pick (looks only, every ride is equally fast)
  *  looks      garage styles: paint finish, stripes, spoiler, wheels
- *  controls   keyboard layouts for player 1–4 (incl. camera + look-back keys)
+ *  controls   keyboard layouts for player 1–4 (incl. camera, look-back and boost keys)
  *  items      what comes out of the 🎁 mystery boxes
  *  messages   cheerful finish messages and awards
  *  tracks     the race tracks
@@ -119,6 +119,25 @@ window.RACE_DATA = {
     bubbleTime: 6,
     starTime: 3,
 
+    // BOOST METER ⚡: everyone has an energy meter. When it is full, press your boost key
+    // (Space, Enter, H or Numpad 0; gamepad: RB; mouse player: scroll the wheel) for a big rainbow boost!
+    // Energy goes from 0 (empty) to 1 (full), and you can only boost with a full meter.
+    boostMeter: {
+      startEnergy: 0.25,    // how full the meter is at the start of a race
+      fillPerSec: 0.05,    // fills by itself: 0.05 a second = a full boost every 20 seconds, even without drifting
+      driftPerSec: 0.16,    // extra energy for every second of drifting...
+      driftTight: 0.5,      // ...up to 50% more in the tightest turns...
+      driftLong: 0.6,       // ...and up to 60% more the longer one drift lasts...
+      driftLongTime: 1.6,   // ...(full bonus after this many seconds of one drift)
+      coin: 0.06,           // energy for every coin you grab
+      catchUp: 0.7,         // racers far behind the leader fill up to 70% faster (fits with catchUpGap above)
+      boostTime: 2.2,       // seconds a meter boost lasts
+      boostFactor: 1.55,    // top speed multiplier during a meter boost (pads and turbos use boostFactor above)
+      boostAccel: 2.4,      // speeding up is this many times stronger during a meter boost
+      fovKick: 12,          // the view widens this many degrees during a meter boost, for a rush of speed
+      botWait: [0.8, 3.5],  // robots wait a random moment (seconds) once full, then boost on a straight bit
+    },
+
     botSkill: [0.86, 0.9, 0.82],   // robot buddy top speed (share of maxSpeed)
     maxWaitAfterFirst: 75,  // after the first person finishes, end the race after this many seconds
 
@@ -135,13 +154,16 @@ window.RACE_DATA = {
       cameras: {
         chase:   { name: 'Chase',     emoji: '🎥', behind: 118, height: 50, lookAhead: 90,  lookHeight: 14, fov: 58, follow: 6 },
         far:     { name: 'Far chase', emoji: '🚁', behind: 205, height: 96, lookAhead: 130, lookHeight: 4,  fov: 56, follow: 5 },
-        // in-car: you sit in the driver's seat with a dashboard, steering wheel and speedometer.
+        // in-car: you sit in the driver's seat. Only the top of the steering wheel, a slim dashboard and the
+        // tip of the hood show at the bottom edge, so the road stays clear.
         // `height` is the driver's eyes (big rides can raise it with `eye` in the vehicles list).
-        cockpit: { name: 'In-car',    emoji: '🪖', behind: -2,  height: 21, lookAhead: 160, lookHeight: 15, fov: 74, follow: 16 },
+        cockpit: { name: 'In-car',    emoji: '🪖', behind: -2,  height: 24, lookAhead: 170, lookHeight: 12, fov: 68, follow: 14 },
       },
       cameraOrder: ['chase', 'far', 'cockpit'],   // the camera key steps through the views in this order
       rear: { behind: -96, height: 46, lookAhead: -140, lookHeight: 10, fov: 66 },   // the look-back glance
       switchTime: 0.5,      // seconds for the camera to glide from one view to the next
+      cockpitTilt: 0.12,    // how much the in-car view leans in corners (0 = not at all, 0.35 = a lot)
+      cockpitBob: 0.5,      // how much the in-car view bounces on bumps (0 = not at all, 1 = as much as the car)
       boostFov: 9,          // the view widens a little while boosting, for a feeling of speed
       fogNear: 1300,        // far away things fade softly into the haze colour...
       fogFar: 5200,         // ...and are gone this far away
@@ -189,19 +211,22 @@ window.RACE_DATA = {
 
   // ---------------------------------------------------------------
   //  CONTROLS: key codes (see https://keycode.info). Each player only
-  //  needs 4 keys (plus `cam` to switch camera and `back` to look back). With "auto-gas" on, only left/right are needed!
+  //  needs 4 keys (plus `cam` to switch camera, `back` to look back and `boost` for the boost meter).
+  //  With "auto-gas" on, only left/right are needed!
   //  Layouts are handed out in this order to the players at a computer.
+  //  (Shift and Ctrl are left out on purpose: Shift pops up Windows "Sticky Keys", Ctrl+W closes the tab.)
   // ---------------------------------------------------------------
   controls: [
-    { label: 'W A S D', up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], cam: ['KeyQ'], back: ['KeyE'],
-      show: { up: 'W', left: 'A', down: 'S', right: 'D', cam: 'Q', back: 'E' } },
-    { label: 'Arrows', up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], cam: ['Slash'], back: ['Period'],
-      show: { up: '↑', left: '←', down: '↓', right: '→', cam: '/', back: '.' } },
-    { label: 'I J K L', up: ['KeyI'], down: ['KeyK'], left: ['KeyJ'], right: ['KeyL'], cam: ['KeyU'], back: ['KeyO'],
-      show: { up: 'I', left: 'J', down: 'K', right: 'L', cam: 'U', back: 'O' } },
-    // Player 4: number pad, OR the mouse (left button = steer left, right button = steer right, middle = camera)
-    { label: 'Numpad 8 4 5 6 or 🖱️', up: ['Numpad8'], down: ['Numpad5', 'Numpad2'], left: ['Numpad4'], right: ['Numpad6'], cam: ['Numpad7'], back: ['Numpad9'],
-      mouse: true, show: { up: '8', left: '4', down: '5', right: '6', cam: '7', back: '9' } },
+    { label: 'W A S D', up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], cam: ['KeyQ'], back: ['KeyE'], boost: ['Space'],
+      show: { up: 'W', left: 'A', down: 'S', right: 'D', cam: 'Q', back: 'E', boost: 'Space' } },
+    { label: 'Arrows', up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], cam: ['Slash'], back: ['Period'], boost: ['Enter'],
+      show: { up: '↑', left: '←', down: '↓', right: '→', cam: '/', back: '.', boost: 'Enter' } },
+    { label: 'I J K L', up: ['KeyI'], down: ['KeyK'], left: ['KeyJ'], right: ['KeyL'], cam: ['KeyU'], back: ['KeyO'], boost: ['KeyH'],
+      show: { up: 'I', left: 'J', down: 'K', right: 'L', cam: 'U', back: 'O', boost: 'H' } },
+    // Player 4: number pad, OR the mouse (left button = steer left, right button = steer right, middle = camera,
+    // scroll the wheel = boost)
+    { label: 'Numpad 8 4 5 6 or 🖱️', up: ['Numpad8'], down: ['Numpad5', 'Numpad2'], left: ['Numpad4'], right: ['Numpad6'], cam: ['Numpad7'], back: ['Numpad9'], boost: ['Numpad0'],
+      mouse: true, show: { up: '8', left: '4', down: '5', right: '6', cam: '7', back: '9', boost: '0' } },
   ],
 
   // ---------------------------------------------------------------
