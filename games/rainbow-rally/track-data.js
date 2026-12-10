@@ -63,8 +63,8 @@
  *  - Garage styles live in `looks`. You can rename them or change their
  *    emoji. (New paint finishes, stripes, spoilers or wheels also need a
  *    little drawing code in kart3d.js.)
- *  - A new ride from karts.glb goes in `vehicles`. Give open karts a `seat`
- *    so a driver sits in them.
+ *  - The cars are built in code (cars3d.js, no model files). A new car shape
+ *    goes in CARS there; then add it to `vehicles` here.
  * ====================================================================
  */
 window.RACE_DATA = {
@@ -154,10 +154,11 @@ window.RACE_DATA = {
       cameras: {
         chase:   { name: 'Chase',     emoji: '🎥', behind: 118, height: 50, lookAhead: 90,  lookHeight: 14, fov: 58, follow: 6 },
         far:     { name: 'Far chase', emoji: '🚁', behind: 205, height: 96, lookAhead: 130, lookHeight: 4,  fov: 56, follow: 5 },
-        // in-car: you sit in the driver's seat. Only the top of the steering wheel, a slim dashboard and the
-        // tip of the hood show at the bottom edge, so the road stays clear.
-        // `height` is the driver's eyes (big rides can raise it with `eye` in the vehicles list).
-        cockpit: { name: 'In-car',    emoji: '🪖', behind: -2,  height: 24, lookAhead: 170, lookHeight: 12, fov: 68, follow: 14 },
+        // in-car: you sit in the driver's seat (each car knows where its driver's eyes are, raised just enough
+        // that the bonnet stays in the bottom quarter of the view). A slim dashboard with the gauges and the
+        // top of a small steering wheel hug the bottom edge, thin pillars the sides, so the road stays clear.
+        // `lookHeight` below `height` tilts the view down a little (more road, less sky).
+        cockpit: { name: 'In-car',    emoji: '🪖', behind: 0,   height: 11, lookAhead: 170, lookHeight: 0.5, fov: 64, follow: 14 },
       },
       cameraOrder: ['chase', 'far', 'cockpit'],   // the camera key steps through the views in this order
       rear: { behind: -96, height: 46, lookAhead: -140, lookHeight: 10, fov: 66 },   // the look-back glance
@@ -172,26 +173,18 @@ window.RACE_DATA = {
 
   // ---------------------------------------------------------------
   //  VEHICLES: looks only, everyone drives exactly the same.
-  //  model: a 3D car from assets/models/karts.glb:
-  //    racer kart monster bubble vintage coupe buggy truck formula future superkart sports
+  //  car: the car shape, built in cars3d.js:  gt rally muscle super suv roadster formula
   //  Each car is painted in its player's colour.
-  //  seat: [x, y] where the driver sits (x: + is towards the front, y: height) for rides
-  //        with an open cockpit. Rides without a seat get the player's badge on the roof.
-  //  eye:  eye height for the in-car camera (optional, for tall rides)
+  //  eye: eye height for the in-car camera (optional, to raise or lower it)
   // ---------------------------------------------------------------
   vehicles: [
-    { id: 'racer',     name: 'Rocket Racer',  model: 'racer',     seat: [-6, 13] },
-    { id: 'kart',      name: 'Go-Kart',       model: 'kart',      seat: [-4, 11] },
-    { id: 'formula',   name: 'Formula Flash', model: 'formula',   seat: [-7, 6] },
-    { id: 'future',    name: 'Future Racer',  model: 'future',    seat: [-8, 7] },
-    { id: 'superkart', name: 'Super Kart',    model: 'superkart', seat: [-3, 8] },
-    { id: 'vintage',   name: 'Retro Racer',   model: 'vintage',   seat: [-3, 10] },
-    { id: 'sports',    name: 'Sports Car',    model: 'sports' },
-    { id: 'coupe',     name: 'Speedy Coupe',  model: 'coupe' },
-    { id: 'bubble',    name: 'Bubble Car',    model: 'bubble' },
-    { id: 'buggy',     name: 'Pickup Buggy',  model: 'buggy' },
-    { id: 'monster',   name: 'Monster Truck', model: 'monster',   eye: 40 },
-    { id: 'truck',     name: 'Big Truck',     model: 'truck',     eye: 27 },
+    { id: 'gt',       name: 'Comet GT',          car: 'gt' },
+    { id: 'rally',    name: 'Rally Hatch',       car: 'rally' },
+    { id: 'muscle',   name: 'Thunder Muscle',    car: 'muscle' },
+    { id: 'super',    name: 'Lightning Super',   car: 'super' },
+    { id: 'suv',      name: 'Trail Boss 4x4',    car: 'suv' },
+    { id: 'roadster', name: 'Classic Roadster',  car: 'roadster' },
+    { id: 'formula',  name: 'Formula Rainbow',   car: 'formula' },
   ],
 
   // ---------------------------------------------------------------

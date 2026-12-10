@@ -73,9 +73,14 @@ import * as Hud from './hud.js';
   if (!prefs.looks) prefs.looks = {};
   if (!D.tracks.some(t => t.id === prefs.settings.track)) prefs.settings.track = D.tracks[0].id;
   const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) { /* ignore */ } };
+  // the old toy rides (before the cars were rebuilt) map to the closest new car
+  const OLD_RIDES = { racer: 'gt', sports: 'gt', coupe: 'gt', kart: 'roadster', vintage: 'roadster', superkart: 'super', future: 'super',
+    bubble: 'rally', buggy: 'suv', monster: 'suv', truck: 'suv' };
+  const knownRide = id => D.vehicles.some(v => v.id === id);
   function riderPref(slot) {
     const r = prefs.riders['s' + slot] || (prefs.riders['s' + slot] = {});
-    if (!D.vehicles.some(v => v.id === r.vehicle)) r.vehicle = D.vehicles[slot % D.vehicles.length].id;
+    if (!knownRide(r.vehicle) && knownRide(OLD_RIDES[r.vehicle])) r.vehicle = OLD_RIDES[r.vehicle];
+    if (!knownRide(r.vehicle)) r.vehicle = D.vehicles[slot % D.vehicles.length].id;
     if (typeof r.autoGas !== 'boolean') r.autoGas = true;
     return r;
   }
@@ -1051,7 +1056,32 @@ import * as Hud from './hud.js';
   function renderOptions() {
     UIKit.seg($('lapPicker'), [1, 2, 3, 5], prefs.settings.laps, v => { prefs.settings.laps = v; savePrefs(); FX.play('click'); updateDock(); }, v => String(v));
     UIKit.seg($('botPicker'), [0, 1, 2, 3], prefs.settings.bots, v => { prefs.settings.bots = v; savePrefs(); FX.play('click'); updateDock(); }, v => v ? String(v) : 'None');
-    UIKit.seg($('qualityPicker'), ['auto', 'high', 'medium', 'low'], World.quality().pref, v => { World.setQuality(v); FX.play('click'); }, v => v[0].toUpperCase() + v.slice(1));
+    UIKit.seg($('qualityPicker'), GFX_LEVELS, World.quality().level, applyGraphics, gfxLabel);
+  }
+  // ------------------------------------------------------------------ graphics: High or Medium
+  // Switching only changes cheap settings (see world3d.js), but the player still sees a clear
+  // "Applying graphics…" note that is on screen before the work starts and until a frame with the
+  // new settings has been drawn. It only changes how this computer draws: online friends are not affected.
+  const GFX_LEVELS = ['high', 'medium'], gfxLabel = v => v === 'high' ? 'High' : 'Medium';
+  let gfxBusy = false, gfxNext = null;
+  const twoFrames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  async function applyGraphics(v) {
+    if (gfxBusy) { gfxNext = v; return; }
+    if (World.quality().level === v) return;
+    gfxBusy = true; FX.play('click');
+    const el = $('gfxBusy'); el.hidden = false; requestAnimationFrame(() => el.classList.add('on'));
+    await twoFrames();
+    const t0 = performance.now();
+    World.setQuality(v);
+    await twoFrames();
+    const took = performance.now() - t0;
+    if (window.__rally) window.__rally.lastGfxSwitch = Math.round(took);
+    setTimeout(() => { el.classList.remove('on'); setTimeout(() => {
+      el.hidden = true; gfxBusy = false;
+      if (gfxNext && gfxNext !== World.quality().level) applyGraphics(gfxNext);
+      gfxNext = null;
+    }, 220); }, Math.max(0, 420 - took));
+    document.querySelectorAll('#qualityPicker, #pauseQuality').forEach(box => box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.textContent.trim() === gfxLabel(v)))));
   }
   function updateDock() {
     const t = D.tracks.find(x => x.id === prefs.settings.track) || D.tracks[0];
@@ -1171,7 +1201,7 @@ import * as Hud from './hud.js';
   }
 
   // ------------------------------------------------------------------ pause menu
-  function openPause() { UIKit.seg($('pauseQuality'), ['auto', 'high', 'medium', 'low'], World.quality().pref, v => { World.setQuality(v); FX.play('click'); }, v => v[0].toUpperCase() + v.slice(1)); }
+  function openPause() { UIKit.seg($('pauseQuality'), GFX_LEVELS, World.quality().level, applyGraphics, gfxLabel); }
 
   // ------------------------------------------------------------------ buttons
   $('pauseBtn').innerHTML = ic('pause');
@@ -1200,7 +1230,7 @@ import * as Hud from './hud.js';
   // test hook for automated checks (harmless for players)
   window.__rally = {
     get R() { return R; }, get views() { return views; }, get webgl() { return glOk; }, get worldBuilt() { return worldBuilt; },
-    keys, inputs, finishRace: () => finishRace(), stats: () => World.stats(), setQuality: q => World.setQuality(q),
+    keys, inputs, finishRace: () => finishRace(), stats: () => World.stats(), setQuality: q => World.setQuality(q), applyGraphics,
   };
 
   const glOk = World.init($('gl'));

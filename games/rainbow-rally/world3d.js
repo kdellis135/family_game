@@ -18,18 +18,20 @@ const ASSET_DIR = 'assets/models/';
 const col = hex => new THREE.Color(hex);
 
 // ------------------------------------------------------------------ quality
-// The renderer picks a level, and on 'auto' steps down when the frame rate drops.
-// paint: kart paint shader (physical = clear-coat, standard, phong = cheapest), env: reflection map size, glow: underglow
+// Two levels, picked by the player (never changed behind their back). Both use the same shaders and
+// models, so switching only touches cheap knobs: render resolution, how many little details are drawn,
+// the particle budget and how close a car must be to get its detailed model. The sun's shadows are drawn
+// once per race (they never move), so both levels share the same shadow map: re-making it on a switch
+// cost far more time than it saved.
 const QUALITY = {
-  high:   { pixels: 2.6e6, maxPR: 2,    shadows: 2048, detail: 1,   particles: 1,   aniso: 8, paint: 'physical', env: 128, glow: 1 },
-  medium: { pixels: 1.6e6, maxPR: 1.25, shadows: 1024, detail: .6,  particles: .7,  aniso: 4, paint: 'standard', env: 64,  glow: .8 },
-  low:    { pixels: .85e6, maxPR: 1,    shadows: 0,    detail: .25, particles: .45, aniso: 2, paint: 'phong',    env: 0,   glow: 0 },
+  high:   { pixels: 2.6e6, maxPR: 2, shadows: 2048, detail: 1,   particles: 1,  aniso: 8, lod: 640, glow: 1 },
+  medium: { pixels: 1.2e6, maxPR: 1, shadows: 2048, detail: .4,  particles: .6, aniso: 4, lod: 230, glow: .8 },
 };
-const LEVELS = ['low', 'medium', 'high'];
 const QKEY = 'rainbowRally.quality.v1';
-let qPref = localStorage.getItem(QKEY) || 'auto';
-let qLevel = qPref === 'auto' ? 'high' : qPref;
-const perf = { frames: 0, time: 0, fps: 60, lowFor: 0, calls: 0, tris: 0, drops: 0 };
+// older saves: 'auto' / 'high' → High, 'low' / 'medium' → Medium
+const qClean = v => v === 'low' || v === 'medium' ? 'medium' : 'high';
+let qLevel = qClean(localStorage.getItem(QKEY));
+const perf = { frames: 0, time: 0, fps: 60, calls: 0, tris: 0, switchMs: 0 };
 
 let renderer = null, canvas = null, W = 1, H = 1;
 let assets = null, assetsReady = null;
@@ -38,7 +40,7 @@ export const isReady = () => !!assets;
 export function init(canvasEl) {
   canvas = canvasEl;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: qPref !== 'low', powerPreference: 'high-performance', stencil: false });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
   } catch (e) { console.warn('Rainbow Rally: no WebGL', e); return false; }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -56,37 +58,30 @@ export function init(canvasEl) {
 export const whenReady = () => assetsReady;
 
 function Q() { return QUALITY[qLevel]; }
-export function quality() { return { pref: qPref, level: qLevel, fps: Math.round(perf.fps), calls: perf.calls, tris: perf.tris }; }
+export function quality() { return { pref: qLevel, level: qLevel, fps: Math.round(perf.fps), calls: perf.calls, tris: perf.tris, switchMs: perf.switchMs }; }
+// returns how long the switch took (ms); the next frame draws with the new settings
 export function setQuality(pref) {
-  qPref = pref; localStorage.setItem(QKEY, pref);
-  qLevel = pref === 'auto' ? 'high' : pref;
+  const t0 = performance.now();
+  qLevel = qClean(pref);
+  try { localStorage.setItem(QKEY, qLevel); } catch (e) { /* ignore */ }
   applyQuality();
+  perf.switchMs = Math.round(performance.now() - t0);
+  return perf.switchMs;
 }
 function applyQuality() {
   if (!renderer) return;
   resize();
   const q = Q();
-  const want = q.shadows > 0;
-  if (renderer.shadowMap.enabled !== want) {
-    renderer.shadowMap.enabled = want;
-    if (race) race.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); });
+  // the shadow map is only resized (no shader changes): it is re-made on the next frame
+  if (race && race.sun && race.sun.shadow.mapSize.x !== q.shadows) {
+    race.sun.shadow.mapSize.set(q.shadows, q.shadows);
+    if (race.sun.shadow.map) { race.sun.shadow.map.dispose(); race.sun.shadow.map = null; }
+    renderer.shadowMap.needsUpdate = true;
   }
-  if (race && race.sun) { race.sun.shadow.mapSize.set(q.shadows || 512, q.shadows || 512); if (race.sun.shadow.map) { race.sun.shadow.map.dispose(); race.sun.shadow.map = null; } }
-  renderer.shadowMap.needsUpdate = true;
   if (race) race.detail.forEach(m => { m.count = Math.round(m.userData.full * q.detail); });
-  // fancier karts follow the level: new paint shader + reflection map, rebuilt on the next frame
-  if (assets && paintLevel !== q.paint + q.env) {
-    paintLevel = q.paint + q.env;
-    K.resetMaterials();
-    if (race) {
-      race.karts.forEach(k => { race.scene.remove(k.root); k.dispose(); }); race.karts.clear();
-      if (race.env) race.env.dispose(); race.env = K.makeEnv(race.R.def.colors);
-      race.rigs.forEach(r => r.dispose()); race.rigs.clear();
-    }
-    if (show) { show.karts.forEach(k => k.dispose()); show.karts.clear(); if (show.env) show.env.dispose(); show.env = K.makeEnv(SHOW_COLORS); }
-  }
+  K.setLodDistance(q.lod);
+  if (race) { race.lodNow = -1; race.karts.forEach(k => k.setLod(q.lod)); }
 }
-let paintLevel = '';
 function resize() {
   if (!renderer) return;
   W = Math.max(1, innerWidth); H = Math.max(1, innerHeight);
@@ -95,15 +90,11 @@ function resize() {
   renderer.setPixelRatio(pr);
   renderer.setSize(W, H, false);
 }
-// auto quality: called once per drawn race frame
+// frame rate, for the stats only (the graphics level is never changed automatically)
 function trackPerf(dtReal) {
   perf.frames++; perf.time += dtReal;
   if (perf.time < 2) return;
   perf.fps = perf.frames / perf.time; perf.frames = 0; perf.time = 0;
-  if (qPref !== 'auto' || document.hidden) return;
-  if (perf.fps < 40) perf.lowFor++; else perf.lowFor = 0;
-  const i = LEVELS.indexOf(qLevel);
-  if (perf.lowFor >= 2 && i > 0) { qLevel = LEVELS[i - 1]; perf.lowFor = 0; perf.drops++; applyQuality(); }
 }
 
 // ------------------------------------------------------------------ textures
@@ -161,7 +152,7 @@ function sharedTextures() {
 }
 function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
 
-// ------------------------------------------------------------------ assets (Kenney models, see assets/CREDITS.txt)
+// ------------------------------------------------------------------ assets (Kenney models for the world, see assets/CREDITS.txt; the cars are built in cars3d.js)
 async function loadAssets() {
   const loader = new GLTFLoader();
   const load = name => loader.loadAsync(ASSET_DIR + name + '.glb').then(g => {
@@ -169,25 +160,18 @@ async function loadAssets() {
     g.scene.children.forEach(n => { map[n.name] = n; });
     return map;
   });
-  const [karts, props, scenery] = await Promise.all([load('karts'), load('props'), load('scenery')]);
+  const [props, scenery] = await Promise.all([load('props'), load('scenery')]);
   const matVC = new THREE.MeshLambertMaterial({ vertexColors: true });
-  assets = { karts, props, scenery, matVC };
   sharedTextures();
-  K.setup({ renderer, assets, Q, textures: TEX });
-  paintLevel = Q().paint + Q().env;
+  K.setup({ renderer, Q, textures: TEX });
+  K.setLodDistance(Q().lod);
+  assets = { props, scenery, matVC };
   return assets;
 }
 const geomOf = (lib, name) => { const n = assets[lib][name]; return n ? n.geometry : null; };
 
 const vehicleOf = id => D.vehicles.find(x => x.id === id) || D.vehicles[0];
 
-// see-through materials for ghost karts (after a catch-up jump) and karts that block your view
-const kartMats = {};
-function kartMaterial(ghost) {
-  const k = ghost === 'see' ? 's' : 'g';
-  if (!kartMats[k]) kartMats[k] = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 55, specular: 0x3a3a3a, transparent: true, opacity: k === 's' ? .22 : .5, depthWrite: false });
-  return kartMats[k];
-}
 
 // ------------------------------------------------------------------ track world (static)
 function stripGeometry(tr, from, to, y0, y1, vScale, filter) {
@@ -616,12 +600,12 @@ export function buildRace(R) {
   sun.position.set(cx - 900, 1800, cy - 1300); sun.target.position.set(cx, 0, cy);
   sun.castShadow = true;
   const q = Q();
-  sun.shadow.mapSize.set(q.shadows || 512, q.shadows || 512);
+  sun.shadow.mapSize.set(q.shadows, q.shadows);
   Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 200, far: 4200 });
   sun.shadow.bias = -0.0008; sun.shadow.normalBias = 2; sun.shadow.radius = 3;
   sun.shadow.camera.updateProjectionMatrix();
   scene.add(sun, sun.target);
-  renderer.shadowMap.enabled = q.shadows > 0;
+  renderer.shadowMap.enabled = true;
   renderer.shadowMap.needsUpdate = true;
 
   // pickups
@@ -671,10 +655,29 @@ export function buildRace(R) {
 
   race = { scene, R, st, sun, hemi, karts: new Map(), boxes, coinMesh, glows, items, coins, pads, chevron, slipTex, bananas, banRings,
     shieldGeo, shieldMat, flameGeo, flameMat, flameCore, add, soft, detail: st.detail, own: [padMat, frameMat, padGlowMat, slipMat, boxMat, coinMat, shieldMat, flameMat, flameCore, glowGeo, ringGeo, shieldGeo, flameGeo, chevron, slipTex, bananas.material, banRings.material, glows.material], t: 0,
-    env: K.makeEnv(C), night: !!def.headlights, rigs: new Map(), cockpit: makeCockpitScene() };
+    env: K.makeEnv(C), night: !!def.headlights, rigs: new Map() };
   R.cars.forEach(c => ensureKart(c));
   for (const k in camState) delete camState[k];
+  prewarm();
   return true;
+}
+// compile every shader the race can need right away (hidden shields and flames, see-through cars…),
+// so nothing stalls the first time it shows up in the middle of a race
+function prewarm() {
+  const cam = new THREE.PerspectiveCamera(60, 1, 1, 100);
+  try {
+    renderer.compile(race.scene, cam);
+    const k = race.karts.values().next().value;
+    if (k) { ['ghost', 'see'].forEach(m => { k.setMode(m); renderer.compile(k.root, cam, race.scene); }); k.setMode('normal'); }
+    // the in-car view has its own little scene: build one for the first player and compile it too
+    const c = race.R.cars.find(x => x.human);
+    if (c) {
+      const r = rigFor(c), P = CAMS.cockpit;
+      K.poseCockpit(r, { aspect: 16 / 9, fov: P.fov, pitch: 0, eye: K.cockpitEye(vehicleOf(c.vehicle)), ck: 1, roll: 0, steer: 0, spin: 0, bump: 0 });
+      renderer.compile(r.scene, r.cam);
+    }
+    const L = speedLines(); renderer.compile(L.scene, L.cam);
+  } catch (e) { console.warn('Rainbow Rally: shader warm-up skipped', e); }
 }
 function slipTexture(def) {
   const c = def.slip.color || 'rgba(166,107,255,.7)';
@@ -700,7 +703,7 @@ export function clearRace() {
 
 function ensureKart(c) {
   let k = race.karts.get(c.id);
-  const veh = vehicleOf(c.vehicle), key = [veh.id, c.color, K.lookKey(c.look), c.avatar, c.k].join('|');
+  const veh = vehicleOf(c.vehicle), key = [K.carId(veh), c.color, K.lookKey(c.look), c.avatar, c.k].join('|');
   if (k && k.key === key) return k;
   if (k) { race.scene.remove(k.root); k.dispose(); }
   k = K.makeKart(veh, c.color, c.look, { number: (c.k || 0) + 1, avatar: c.avatar, env: race.env, night: race.night, fog: [V.fogNear, V.fogFar] });
@@ -709,15 +712,15 @@ function ensureKart(c) {
   // exhaust flames (only shown while boosting): an orange flame with a hot yellow-white core
   const flames = new THREE.Group(), I = k.info;
   [-1, 1].forEach(s => {
-    const f = new THREE.Mesh(race.flameGeo, race.flameMat); f.position.set(I.bb.min.x + 2, Math.max(4.5, I.lampY - 2), s * I.halfW * .32); flames.add(f);
+    const f = new THREE.Mesh(race.flameGeo, race.flameMat); f.position.set(I.bb.min.x + 3, Math.max(3.4, I.bb.min.y + 3.4), s * I.halfW * .32); flames.add(f);
     const core = new THREE.Mesh(race.flameGeo, race.flameCore); core.position.copy(f.position); core.scale.set(.55, .5, .5); flames.add(core);
   });
   flames.visible = false; k.pivot.add(flames);
   // tail position for particles = behind the rearmost wheel
-  k.back = Math.min(I.bb.min.x + 2, ...k.wheels.map(w => w.position.x - 4));
+  k.back = Math.min(I.bb.min.x + 2, ...I.wheels.map(w => w.x - w.r - 1));
   k.shieldMesh = shield; k.flames = flames;
   race.scene.add(k.root);
-  race.karts.set(c.id, k);
+  race.karts.set(c.id, k); race.lodNow = -1;
   return k;
 }
 
@@ -743,8 +746,9 @@ function updateKarts(R, dt, t) {
     k.wasBoost = c.boost > 0;
     if (dt > 0) { k.sqV += (-k.sq * 260 - k.sqV * 13) * dt; k.sq = clamp(k.sq + k.sqV * dt, -.12, .16); }
     const bob = c.offroad ? Math.abs(Math.sin(t * 22 + c.k)) * 1.6 * clamp(Math.abs(speed) / 300, 0, 1) : Math.sin(t * 9 + c.k) * .25 * clamp(Math.abs(speed) / 400, 0, 1);
-    k.pivot.position.y = bob - k.sq * 6;
-    k.pivot.scale.set(1 + k.sq * .35, 1 - k.sq, 1 + k.sq * .35);
+    // the body bounces on its springs (the wheels stay on the road), with only a hint of cartoon squash
+    k.pivot.position.y = bob - k.sq * 4;
+    k.pivot.scale.set(1 + k.sq * .08, 1 - k.sq * .25, 1 + k.sq * .08);
     // wheels spin with the speed and the front ones turn with the steering
     k.spin += speed * dt / 7;
     const steer = c.inSteer != null ? c.inSteer : R.client ? clamp(yawRate * .55, -1, 1) : (c.steer || 0);
@@ -752,13 +756,14 @@ function updateKarts(R, dt, t) {
     k.wheels.forEach(w => { w.rotation.z = -k.spin; w.rotation.y = w.userData.front ? -k.steerVis * .42 : 0; });
     // see-through while ghosted
     const ghost = c.ghost > 0 && !c.finished;
-    const want = ghost ? kartMaterial(true) : null;
-    if (k.ghosted !== ghost) { k.ghosted = ghost; k.body.material = want || k.body.userData.mat; k.wheels.forEach(w => w.material = want || w.userData.mat); k.badge.visible = !ghost; }
+    if (k.ghosted !== ghost) { k.ghosted = ghost; k.setMode(ghost ? 'ghost' : 'normal'); }
     // lights: brake lights glow when slowing down hard or backing up, underglow pulses gently
     const braking = (accel < -500 && speed > 30) || speed < -5 || (c.inBrake && speed > 5);
     k.brake = lerp(k.brake, braking ? 1 : 0, 1 - Math.exp(-(braking ? 20 : 6) * dt));
     const u = k.fxMat.uniforms.uI.value;
-    u.set(k.night ? 1.15 : .55, .3 + k.brake * 1.25, glowQ * (k.night ? 1.25 : .85) * (.85 + .15 * Math.sin(t * 4 + c.k)) * (ghost ? .3 : 1), k.night ? 1.05 : 0);
+    u.set(k.night ? 1.15 : 0, k.brake * .9 + (k.night ? .25 : 0), glowQ * (k.night ? 1.25 : .85) * (.85 + .15 * Math.sin(t * 4 + c.k)) * (ghost ? .3 : 1), k.night ? 1.05 : 0);
+    // the lamps on the body: day-time running lights, brake lights, indicators, head lights at night
+    k.lamp.set(k.night ? 1.3 : .9, .5 + k.brake * 2.4, .35, k.night ? 2.2 : 0);
     const star = c.shield > 0 && c.boost > 0;
     k.shieldMesh.visible = c.shield > 0 && !star;
     if (k.shieldMesh.visible) k.shieldMesh.scale.setScalar(1 + Math.sin(t * 6) * .03);
@@ -866,10 +871,16 @@ function updatePickups(R, dt, t) {
 // A pose is [eye forward, eye height, look forward, look height, fov] in the car's own frame,
 // so switching views glides smoothly from one pose to the next even at full speed.
 const CAMS = V.cameras;
-function poseOf(mode, veh) {
+// narrow views (aspect below 1.25) get a wider vertical field of view, so they show as much road
+const viewFov = (fov, aspect) => aspect >= 1.25 ? fov : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov * 1.3) / 2) / aspect));
+function poseOf(mode, veh, aspect = 16 / 9) {
   const P = mode === 'rear' ? V.rear : (CAMS[mode] || CAMS.chase);
-  const h = mode === 'cockpit' && veh.eye ? veh.eye : P.height;
-  return [-P.behind, h, P.lookAhead, P.lookHeight + (h - P.height), P.fov];
+  if (mode === 'cockpit') {
+    // the driver's eye comes from the car (kart3d.js cockpitEye); `eye` in the vehicles list can override it
+    const e = K.cockpitEye(veh, viewFov(P.fov, aspect), aspect), h = veh.eye || e[1];
+    return [e[0], h, P.lookAhead, P.lookHeight + (h - P.height), P.fov];
+  }
+  return [-P.behind, P.height, P.lookAhead, P.lookHeight, P.fov];
 }
 const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 function updateCamera(i, v, dt) {
@@ -880,14 +891,14 @@ function updateCamera(i, v, dt) {
   const sk = c.id + ':' + i;
   let st = camState[sk];
   if (!st || Math.hypot(c.x - st.x, c.y - st.y) > 250 || st.veh !== veh.id) {
-    st = camState[sk] = { yaw: c.a, fovK: 0, nk: 0, sl: 0, roll: 0, mode: want, prev: want, bt: 1, dur: 1, from: null, cur: poseOf(want, veh), veh: veh.id, ck: want === 'cockpit' ? 1 : 0 };
+    st = camState[sk] = { yaw: c.a, fovK: 0, nk: 0, sl: 0, roll: 0, mode: want, prev: want, bt: 1, dur: 1, from: null, cur: poseOf(want, veh, v.w / v.h), veh: veh.id, ck: want === 'cockpit' ? 1 : 0 };
   }
   if (want !== st.mode) {
     st.from = st.cur.slice(); st.prev = st.mode; st.mode = want; st.bt = 0;
     st.dur = want === 'rear' || st.prev === 'rear' ? .2 : V.switchTime;
   }
   st.bt = Math.min(1, st.bt + dt / st.dur);
-  const e = ease(st.bt), target = poseOf(want, veh);
+  const e = ease(st.bt), target = poseOf(want, veh, v.w / v.h);
   const pose = st.from && st.bt < 1 ? st.from.map((x, j) => lerp(x, target[j], e)) : target;
   st.cur = pose;
   // how much "inside the car" this view is right now (0 = outside, 1 = in the driver's seat)
@@ -903,8 +914,9 @@ function updateCamera(i, v, dt) {
   const fx = Math.cos(st.yaw), fy = Math.sin(st.yaw);
   const aspect = v.w / v.h, [ef0, eh, lf, lh, fov] = pose;
   const ef = ef0 - 14 * st.nk * (1 - st.ck);   // the chase camera drops back a little as you shoot off
-  const baseV = aspect >= 1.25 ? fov : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov * 1.3) / 2) / aspect));
+  const baseV = viewFov(fov, aspect);
   cam.fov = Math.min(96, baseV + V.boostFov * st.fovK * (1 + st.ck * .4) + (BM ? BM.fovKick : 0) * st.nk);
+  st.baseFov = baseV;
   cam.aspect = aspect;
   // in the cockpit the camera rides along with the body: a little bounce on bumps and a gentle lean in
   // corners (both kept small, see cockpitBob / cockpitTilt in track-data.js, so nobody gets dizzy)
@@ -913,52 +925,37 @@ function updateCamera(i, v, dt) {
   cam.position.set(c.x + fx * ef, eh + bob, c.y + fy * ef);
   cam.lookAt(c.x + fx * lf, lh + bob, c.y + fy * lf);
   if (st.ck > 0) cam.rotateZ(st.roll * st.ck);
-  cam.near = st.ck > .5 ? 1.5 : 4;
+  cam.near = st.ck > .5 ? 1 : 4;
   cam.updateProjectionMatrix();
   cam.userData.pxScale = renderer.getPixelRatio() * v.h / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2));
   cam.userData.st = st;
   return cam;
 }
 
-// the cockpit is drawn in camera space on top of the world, so the kart body can never clip the camera
-function makeCockpitScene() {
-  const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xf2f6ff, 0x3a3f60, 2.2));
-  const d = new THREE.DirectionalLight(0xffffff, 1.7); d.position.set(-.4, 1, .5); scene.add(d);
-  return { scene, cam: new THREE.PerspectiveCamera(K.COCKPIT.fov, 1, .5, 400) };
-}
+// the cockpit is drawn on top of the world with its own little scene (see kart3d.js), so the car body can never clip the camera
 function rigFor(c) {
   let r = race.rigs.get(c.id);
-  const key = c.color + c.avatar;
+  const veh = vehicleOf(c.vehicle), key = [K.carId(veh), c.color, c.avatar, K.lookKey(c.look)].join('|');
   if (r && r.k === key) return r;
   if (r) r.dispose();
-  r = K.makeCockpit(c.color, c.avatar, race.env); r.k = key;
+  r = K.makeCockpit(veh, c.color, c.avatar, race.env, c.look); r.k = key;
   race.rigs.set(c.id, r);
   return r;
 }
 function renderCockpit(c, cam, ck, dt, t, st) {
-  const r = rigFor(c), CS = race.cockpit, k = race.karts.get(c.id);
-  // the rig hugs the bottom edge of the view; narrow (split screen) views get a smaller rig
-  const hh = K.COCKPIT.depth * Math.tan(THREE.MathUtils.degToRad(K.COCKPIT.fov / 2)), s = Math.min(1, cam.aspect / 1.55);
-  r.group.position.set(0, -hh - (1 - ck) * 9, -K.COCKPIT.depth);
-  r.group.scale.setScalar(s);
+  const r = rigFor(c), k = race.karts.get(c.id), p = st.cur;
   const steer = c.inSteer != null ? c.inSteer : (k ? k.steerVis : 0);
-  r.steer = lerp(r.steer || 0, steer, 1 - Math.exp(-14 * dt));
-  r.wheel.rotation.z = -r.steer * .8;
-  K.poseArms(r);
-  r.group.rotation.z = -(st ? st.roll : 0) * .6;
-  // the bobble-head buddy wobbles on bumps
-  if (dt > 0) { r.bobV += (-r.bobY * 160 - r.bobV * 5) * dt + (k ? k.sqV * 1.2 : 0); r.bobY = clamp(r.bobY + r.bobV * dt, -1.6, 1.6); }
-  r.bob.position.y = r.bobBase + r.bobY; r.bob.rotation.z = r.bobY * .25 + Math.sin(t * 2.6) * .06;
+  r.steerS = lerp(r.steerS || 0, steer, 1 - Math.exp(-14 * dt));
+  K.poseCockpit(r, { aspect: cam.aspect, fov: st.baseFov || p[4], pitch: Math.atan2(p[3] - p[1], p[2] - p[0]), eye: [p[0], p[1]], ck,
+    roll: st.roll, steer: r.steerS, spin: k ? k.spin : 0, bump: k ? k.pivot.position.y * .25 : 0 });
   r.shield.visible = c.shield > 0;
   if (t - r.lastDraw > .08 || t < r.lastDraw) { r.lastDraw = t; K.drawGauge(r, c.vf || 0, c.energy || 0, c.nitro > 0, c.driftT > T.driftBoostAfter, T.maxSpeed, t); }
-  CS.cam.aspect = cam.aspect; CS.cam.updateProjectionMatrix();
-  CS.scene.add(r.group);
-  renderer.clearDepth();
+  // two passes: the car's bonnet first, then the dashboard, wheel and pillars always on top of it
   renderer.autoClear = false;
-  renderer.render(CS.scene, CS.cam);
+  r.view.visible = false; renderer.clearDepth(); renderer.render(r.scene, r.cam);
+  r.view.visible = true; r.carSpace.visible = false; renderer.clearDepth(); renderer.render(r.scene, r.cam);
+  r.carSpace.visible = true;
   renderer.autoClear = true;
-  CS.scene.remove(r.group);
 }
 
 // speed lines: a full-view quad drawn over the world while boosting (streaks rushing out from the
@@ -1002,7 +999,6 @@ function renderSpeedLines(v, st, t) {
 // karts sitting between the camera and this view's own kart turn see-through for this view only
 function fadeOccluders(R, own, cam) {
   const out = [], ax = cam.position.x, ay = cam.position.z, dx = own.x - ax, dy = own.y - ay, L2 = dx * dx + dy * dy || 1;
-  const see = kartMaterial('see');
   for (const c of R.cars) {
     if (c === own) continue;
     const k = race.karts.get(c.id); if (!k) continue;
@@ -1013,16 +1009,15 @@ function fadeOccluders(R, own, cam) {
       const px = ax + dx * t - c.x, py = ay + dy * t - c.y;
       if (px * px + py * py > 34 * 34) continue;
     }
-    k.fadePrev = [k.body.material, k.wheels.map(w => w.material), k.shieldMesh.visible, k.badge.visible, k.fx.visible];
-    k.body.material = see; k.wheels.forEach(w => w.material = see);
-    k.shieldMesh.visible = k.badge.visible = k.fx.visible = false;
+    k.fadePrev = [k.mode, k.shieldMesh.visible];
+    k.setMode('see'); k.shieldMesh.visible = false;
     out.push(k);
   }
   return out;
 }
 function unfade(k) {
-  const [b, ws, sh, bd, fx] = k.fadePrev;
-  k.body.material = b; k.wheels.forEach((w, i) => w.material = ws[i]); k.shieldMesh.visible = sh; k.badge.visible = bd; k.fx.visible = fx;
+  const [mode, sh] = k.fadePrev;
+  k.setMode(mode); k.shieldMesh.visible = sh;
 }
 let lastReal = performance.now();
 // views: [{car, x, y, w, h, cam, back}] in CSS pixels; blank: optional rect to clear (3-player layout)
@@ -1042,6 +1037,9 @@ export function renderRace(R, views, dt, t, blank) {
     const y = H - (v.y + v.h);
     renderer.setViewport(v.x, y, v.w, v.h); renderer.setScissor(v.x, y, v.w, v.h);
     const own = race.karts.get(v.car.id), inside = own && st.ck > .55;
+    // detailed cars only where they show big: a smaller split-screen view switches to the simple car sooner
+    const lod = Q().lod * Math.min(1, Math.max(.45, v.h / H));
+    if (race.lodNow !== lod) { race.lodNow = lod; race.karts.forEach(k => k.setLod(lod)); }
     if (inside) own.root.visible = false;
     const faded = st.ck > .3 ? [] : fadeOccluders(R, v.car, cam);
     renderer.render(race.scene, cam);
@@ -1073,12 +1071,16 @@ let show = null;
 function showroom() {
   if (show) return show;
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xe8eeff, 0x2a2f55, 1.7));
-  const key = new THREE.DirectionalLight(0xffffff, 2.4); key.position.set(-60, 120, 80); scene.add(key);
-  const rim = new THREE.DirectionalLight(0x9ad7ff, 1.6); rim.position.set(80, 60, -120); scene.add(rim);
-  const floorGeo = new THREE.CircleGeometry(58, 48); floorGeo.rotateX(-Math.PI / 2);
-  const floor = new THREE.Mesh(floorGeo, new THREE.MeshBasicMaterial({ map: radial([[0, 'rgba(160,190,255,.55)'], [.6, 'rgba(120,140,255,.18)'], [1, 'rgba(120,140,255,0)']]), transparent: true, depthWrite: false }));
+  scene.add(new THREE.HemisphereLight(0xe8eeff, 0x2a2f55, 1.3));
+  const key = new THREE.DirectionalLight(0xfff6ec, 2.6); key.position.set(-60, 120, 80); scene.add(key);
+  const rim = new THREE.DirectionalLight(0x9ad7ff, 1.8); rim.position.set(80, 60, -120); scene.add(rim);
+  // a glossy turntable under a soft spot of light
+  const floorGeo = new THREE.CircleGeometry(60, 64); floorGeo.rotateX(-Math.PI / 2);
+  const floor = new THREE.Mesh(floorGeo, new THREE.MeshBasicMaterial({ map: radial([[0, 'rgba(170,195,255,.5)'], [.55, 'rgba(120,140,255,.16)'], [1, 'rgba(120,140,255,0)']]), transparent: true, depthWrite: false }));
   scene.add(floor);
+  const ringGeo = new THREE.RingGeometry(36, 37.2, 96); ringGeo.rotateX(-Math.PI / 2);
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xbcd0ff, transparent: true, opacity: .22, depthWrite: false })); ring.position.y = .2;
+  scene.add(ring);
   const cam = new THREE.PerspectiveCamera(30, 1.6, 1, 2000);
   show = { scene, cam, karts: new Map(), env: K.makeEnv(SHOW_COLORS) };
   return show;
@@ -1088,7 +1090,7 @@ function showKart(it) {
   const key = [it.vehicle, it.color, K.lookKey(it.look), it.avatar, it.number].join('|');
   let k = show.karts.get(key);
   if (!k) {
-    k = K.makeKart(vehicleOf(it.vehicle), it.color, it.look, { number: it.number || 1, avatar: it.avatar, env: show.env }); k.shadow.position.y = .3;
+    k = K.makeKart(vehicleOf(it.vehicle), it.color, it.look, { number: it.number || 1, avatar: it.avatar, env: show.env, hiOnly: true }); k.shadow.position.y = .3;
     show.karts.set(key, k);
     if (show.karts.size > 40) { const [k0, old] = show.karts.entries().next().value; old.dispose(); show.karts.delete(k0); }
   }
@@ -1107,11 +1109,18 @@ export function renderPreviews(list, t) {
     if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
     const k = showKart(it);
     S.scene.add(k.root);
-    k.root.rotation.y = it.angle != null ? it.angle : t * .6 + (it.phase || 0);
-    k.wheels.forEach(wh => { wh.rotation.z = -t * 3; wh.rotation.y = wh.userData.front ? Math.sin(t * 1.3 + (it.phase || 0)) * .3 : 0; });
-    k.pivot.position.y = Math.abs(Math.sin(t * 3 + (it.phase || 0))) * 1.2;
-    S.cam.aspect = w / h; S.cam.fov = 26;
-    S.cam.position.set(0, 46, 128); S.cam.lookAt(0, 9, 0); S.cam.updateProjectionMatrix();
+    k.root.rotation.y = it.angle != null ? it.angle : t * .45 + (it.phase || 0);
+    k.wheels.forEach(wh => { wh.rotation.z = -t * 2; wh.rotation.y = wh.userData.front ? Math.sin(t * .9 + (it.phase || 0)) * .32 : 0; });
+    k.pivot.position.y = 0;
+    k.lamp.set(1, .7, .35, 0); k.fxMat.uniforms.uI.value.set(0, 0, .55, 0);
+    // frame every car the same way, whatever its size
+    const I = k.info, size = Math.max(I.len, I.halfW * 2.4), cx = (I.bb.min.x + I.bb.max.x) / 2;
+    k.root.position.set(-cx * Math.cos(k.root.rotation.y), 0, cx * Math.sin(k.root.rotation.y));
+    S.cam.aspect = w / h; S.cam.fov = 24;
+    // fit the length into the width and the height into the height; a big stage keeps the bottom free for the car's name
+    const tv = Math.tan(THREE.MathUtils.degToRad(S.cam.fov / 2)), big = h > 120;
+    const dist = Math.max(size * 1.75 / Math.min(1, w / h / 1.6), (I.top + I.halfW * .9) / (2 * tv * (big ? .68 : .8)));
+    S.cam.position.set(0, dist * .36, dist); S.cam.lookAt(0, I.top * .42 - (big ? 2 * tv * dist * .08 : 0), 0); S.cam.updateProjectionMatrix();
     renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h);
     renderer.setClearColor(0x000000, 0); renderer.clear();
     renderer.render(S.scene, S.cam);
@@ -1162,6 +1171,6 @@ export function trackPicture(def, w = 480, h = 300) {
   disposeStatic(st);
   return out.toDataURL('image/jpeg', .86);
 }
-export function stats() { return { ...quality(), drops: perf.drops, particles: race ? race.add.list.length + race.soft.list.length : 0 }; }
+export function stats() { return { ...quality(), particles: race ? race.add.list.length + race.soft.list.length : 0 }; }
 export { buildTrack };
 export { LOOK_DEFAULT, cleanLook } from './kart3d.js';
