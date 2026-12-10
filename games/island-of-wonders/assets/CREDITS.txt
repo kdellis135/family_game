@@ -11,6 +11,23 @@ All models are by Kenney (www.kenney.nl), CC0 1.0 Universal (public domain), see
     Castle Kit      the sky castle parts (names starting with "c-": towers, keep, walls, gate, flags)
     Platformer Kit  coin, jewel, heart, arrow, flag, mushroom ("mushroom-pl"), key
 
+  The three extra map packs below hold Kenney models re-used from this repo's other games (rainbow-rally
+  assets/models/scenery.glb, puddlewick-farm assets/models/farm-nature.glb and farm-props.glb, sky-shooter
+  assets/models/world.glb), which were baked from these Kenney packs. Each model was copied out into a small pack
+  of its own, re-scaled, and some crystal rocks were recoloured (to ice, and to pink rock candy).
+  models/frost.glb    (~250 KB, Frostfall Isles, 19 models)
+    Nature Kit      snowy pines (snow-pine, snow-pine2, snow-pine3), pine, pine-thin, pine-small, log-stack
+    Holiday Kit     snowman, snowy rocks, snow pile, presents, reindeer, sled, lantern, Christmas tree, nutcracker
+    Space Kit       crystal spire and crystal rocks, recoloured as ice (ice-spire, ice-rocks)
+  models/candy.glb    (~165 KB, Sugarloaf Reef, 17 models)
+    Food Kit        lollipop, popsicle, ice cream, sundae, cupcake, donuts, cookie, cakes, strawberry, cherries
+    Holiday Kit     candy canes, gingerbread man
+    Space Kit       crystal spire and crystal rocks, recoloured pink (rock-candy, rock-candy-small)
+  models/cove.glb     (~135 KB, Lantern Cove, 12 models)
+    Watercraft Pack sail boat, fishing boat, buoy
+    Fantasy Town Kit  lantern post, market stalls (red, green), banner, cart
+    Survival Kit    wood pile, fish, fire pit;  Nature Kit  log stack
+
 The original models were "baked" for the web: each model was merged into one mesh, its colour texture was turned
 into per-vertex colours and it was scaled to board size. The names inside the file are the names board3d.js uses.
 The island ground, sea, spaces, paths, pawns, dice and the Star are made in code (board3d.js), not from models.

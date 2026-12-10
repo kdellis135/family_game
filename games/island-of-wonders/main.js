@@ -7,6 +7,7 @@
  *   ?mg=crab-hop    always play this mini-game          ?event=fog  always this round event
  *   ?buddies=3      add 3 CPU island buddies            ?level=normal  buddy skill (easy / normal)
  *   ?boss=1&bossid=dragon   that boss (kraken, dragon, storm) every round
+ *   ?map=frost      start on this island (wonder, frost, candy, cove, random)   ?gfx=medium  graphics level
  * From the browser console: IOW.coverage shows which spaces/items/events/mini-games were used.
  */
 (function () {
@@ -27,6 +28,29 @@
   IOW.buddyLevel = params.get('level');     // test bots pick the non-default button more often
 
   let length = localStorage.getItem('familyGame.islandOfWonders.length') || 'normal';
+
+  // ------------------------------------------------------------------ which island (maps/*.js)
+  let mapPick = IslandMaps.has(params.get('map')) || params.get('map') === 'random' ? params.get('map') : IslandMaps.lastPick();
+  if (mapPick !== 'random') IslandMaps.use(mapPick);
+  function renderMaps() {
+    const box = $('#maps');
+    const card = (id, name, blurb, art, tags, extra = '') => `
+      <button class="uk-card map-card ${mapPick === id ? 'is-selected' : ''}" data-id="${id}" aria-pressed="${mapPick === id}" ${extra}>
+        <span class="mc-art">${art}</span>
+        <span class="mc-txt"><b>${esc(name)}</b><small>${esc(blurb)}</small>${tags ? `<span class="mc-tags">${tags}</span>` : ''}</span>
+        <span class="mc-check" aria-hidden="true">✓</span>
+      </button>`;
+    box.innerHTML = IslandMaps.list.map(m => card(m.id, m.name, m.blurb,
+      `<svg viewBox="0 0 ${m.width} ${m.height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${IslandMaps.svg(m, { mini: true })}</svg><span class="mc-ic">${m.icon}</span>`,
+      (m.tags || []).map(t => `<i>${esc(t)}</i>`).join(''))).join('') +
+      card('random', 'Surprise me', 'A different island every game!', '<span class="mc-dice"><span>🎲</span></span>', '', 'style="--mc:#9a6bff"');
+    box.querySelectorAll('.map-card').forEach(b => b.onclick = () => {
+      if (mapPick === b.dataset.id) return;
+      mapPick = b.dataset.id; IslandMaps.savePick(mapPick);
+      if (mapPick !== 'random') IslandMaps.use(mapPick);       // the island behind the setup screen changes too
+      FX.play('click'); renderMaps();
+    });
+  }
 
   function renderLengths() {
     const box = $('#lengths');
@@ -105,9 +129,10 @@
 
   // ------------------------------------------------------------------ boot
   renderLengths();
+  renderMaps();
   Lobby.mount($('#lobby'), {
     gameId: 'island-of-wonders', min: 1, max: 4,
-    getSettings: () => ({ length, rounds: IOW.rounds || 0, bossEvery: IOW.bossEvery || 0, bots: IOW.buddies != null ? +IOW.buddies : buddyCount(), botLevel: IOW.buddyLevel || buddyPrefs.level }),
+    getSettings: () => ({ length, map: mapPick, rounds: IOW.rounds || 0, bossEvery: IOW.bossEvery || 0, bots: IOW.buddies != null ? +IOW.buddies : buddyCount(), botLevel: IOW.buddyLevel || buddyPrefs.level }),
     onModeChange: mode => { lobbyMode = mode; $('#settingsBox').hidden = mode === 'join'; refreshContinue(mode); renderBuddies(); },
     onStart: start,
   });
@@ -128,18 +153,24 @@
     btn.disabled = dis;
     const humans = lobbyMode === 'local' ? humansHere() : null;
     const L = C.settings.roundOptions.find(o => o.id === length) || C.settings.roundOptions[0];
-    $('#dockSum').innerHTML = `<b>${esc(L.label)}</b><small>${L.rounds} rounds · ~${L.mins} min${humans != null ? ` · ${humans} player${humans > 1 ? 's' : ''}${buddyCount() ? ` + ${buddyCount()} 🤖` : ''}` : ''}</small>`;
+    const mp = mapPick === 'random' ? { icon: '🎲', name: 'Surprise island' } : IslandMaps.get(mapPick);
+    const sum = lobbyMode === 'join' ? '<b>Joining a game</b><small>The host picks the island and the length</small>'
+      : `<b>${mp.icon} ${esc(mp.name)} · ${esc(L.label)}</b><small>${L.rounds} rounds · ~${L.mins} min${humans != null ? ` · ${humans} player${humans > 1 ? 's' : ''}${buddyCount() ? ` + ${buddyCount()} 🤖` : ''}` : ''}</small>`;
+    if ($('#dockSum').innerHTML !== sum) $('#dockSum').innerHTML = sum;
   }
   $('#startBtn').onclick = () => { const real = document.querySelector('#lobby [data-start]'); if (real && !real.disabled) real.click(); };
   setInterval(syncStartButton, 250);
   syncStartButton();
 
   // ------------------------------------------------------------------ the 3D island (board3d.js is an ES module, it loads after this file)
-  const QLBL = { auto: 'Auto', high: 'High', medium: 'Medium', low: 'Low' };
+  const QLBL = { high: '✨ High', medium: '⚡ Medium' };
+  if (params.get('gfx') && window.localStorage) localStorage.setItem('familyGame.islandOfWonders.quality.v1', params.get('gfx'));
   function qualityPicker(el) {
     if (!window.Board3D) { el.innerHTML = '<small class="opt-hint">3D off</small>'; return; }
-    UIKit.seg(el, ['auto', 'high', 'medium', 'low'], Board3D.quality().pref, v => { Board3D.setQuality(v); FX.play('click'); }, v => QLBL[v]);
+    UIKit.seg(el, ['high', 'medium'], Board3D.quality().level, v => { Board3D.setQuality(v); FX.play('click'); syncPickers(v); }, v => QLBL[v]);
   }
+  // the setup screen and the in-game ⚙️ card show the same choice
+  function syncPickers(v) { document.querySelectorAll('#qualityPicker button, #gfxSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.textContent.trim() === QLBL[v]))); }
   let boardTried = false;
   function startBoard() {
     if (boardTried || !window.Board3D) return;
@@ -159,11 +190,11 @@
 
   $('#gfxBtn').innerHTML = UIKit.icon('gear');
   $('#gfxBtn').onclick = () => {
-    UI.infoModal(`<div class="info-ic">⚙️</div><h3>Graphics</h3><p>Lower settings run smoother on older computers.</p><div id="gfxSeg" class="gfx-seg"></div>
+    UI.infoModal(`<div class="info-ic">⚙️</div><h3>Graphics</h3><p><b>High</b> looks richest. <b>Medium</b> draws fewer pixels, plants and sparkles, so it runs smoother on laptops. Switching is instant.</p><div id="gfxSeg" class="gfx-seg"></div>
       <p class="hint" id="gfxStats"></p>`);
     qualityPicker($('#gfxSeg'));
     const q = window.Board3D && Board3D.quality();
-    if (q) $('#gfxStats').textContent = `Now: ${QLBL[q.level] || q.level} · ${q.fps} fps`;
+    if (q) $('#gfxStats').textContent = `Now: ${q.fps} frames a second`;
   };
   $('#mapBtn').onclick = () => { if (window.Board3D && Board3D.isReady()) { const on = Board3D.toggleMap(); $('#mapBtn').classList.toggle('on', on); FX.play('click'); } };
   document.addEventListener('keydown', e => {

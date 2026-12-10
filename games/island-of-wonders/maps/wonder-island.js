@@ -1,36 +1,27 @@
 /*
- * ISLAND OF WONDERS v2 — THE ADVENTURE MAP
- * =========================================
- * The island is a graph of spaces ("nodes"). Coordinates are on a 1600 × 1000 canvas.
- *
- *   id: { x, y, type, area, next, name?, star?, warpTo? }
- *
- *   type    which kind of space it is. See SPACE_TYPES in content-data.js
- *           (coin, oops, event, shop, challenge, duel, lucky, whirl, item, warp, rocket, well, wonder, start)
- *   area    beach | jungle | volcano | sky | pirate | lagoon  (see `areas` below)
- *   next    where you can walk from here. A plain id ('b10'), or an object for a fork in the road:
- *             { to: 'r1', label: '🐒 Vine Swing', hint: 'Short but risky' }
- *           When a space has 2+ open exits, the player chooses.
- *           Add  when: 'lowtide'  to make a secret path that only opens during a round event
- *           whose mods include  open: ['lowtide']  (see events in content-data.js).
- *   star    true = the ⭐ Star can appear here
- *   warpTo  for type 'warp': the id of the space the tunnel leads to
- *
- * ✏️ To add a space: give it a new id, put it between two others by pointing the earlier space's
- *    `next` at it and its own `next` at the later space. Keep spaces at least ~80 apart.
+ * MAP 1 · WONDER ISLAND — the classic: sunny beaches, a jungle, a sleepy volcano, a castle in the clouds and
+ * a pirate cove. Secret: at Low Tide a sandbar rises across Mermaid Lagoon.
+ * The format is explained at the top of maps/maps.js.
  */
-window.MAP_DATA = {
-  width: 1600,
-  height: 1000,
+IslandMaps.add({
+  id: 'wonder', order: 1,
+  name: 'Wonder Island', icon: '🏝️',
+  blurb: 'Sunny beaches, a sleepy volcano and a castle in the clouds.',
+  tags: ['🌱 Beanstalk', '🌊 Low Tide', '🕳️ Mole tunnel'],
   start: 'h0',
+  secret: { icon: '🌊', name: 'Low Tide', color: '#15c3c3', text: 'The sea went out! The secret Sandbar across Mermaid Lagoon is open.' },
 
   areas: {
-    beach:   { name: 'Sunny Beach',   icon: '🏖️', color: '#ffd166' },
-    jungle:  { name: 'Jungle',        icon: '🌴', color: '#52c46b' },
-    volcano: { name: 'Volcano',       icon: '🌋', color: '#ff8a3d' },
-    sky:     { name: 'Sky Castle',    icon: '🏰', color: '#9fd8ff' },
-    pirate:  { name: 'Pirate Cove',   icon: '🏴‍☠️', color: '#3fa7ff' },
-    lagoon:  { name: 'Mermaid Lagoon', icon: '🧜', color: '#5fe3d0' },
+    beach:   { name: 'Sunny Beach',    icon: '🏖️', color: '#ffd166', ground: '#9fd36a', trail: '#f3dfb0', stone: '#fff0d4', pebble: '#fff6e4',
+               plants: [['palm-lush', 3], ['palm', 2], ['tree', 1], ['bush', 3], ['flower-red', 2], ['flower-yellow', 2], ['grass', 4], ['rock', 1]], density: .45 },
+    jungle:  { name: 'Jungle',         icon: '🌴', color: '#52c46b', ground: '#3f9a43', trail: '#c7ad72', stone: '#a8b39a', pebble: '#d9d2bc',
+               plants: [['jungle-tree', 4], ['jungle-fat', 3], ['jungle-oak', 3], ['palm-lush', 2], ['bamboo', 3], ['fern', 4], ['bush-detailed', 3], ['mushrooms', 2], ['mushroom-tall', 1], ['grass-leafs', 3], ['rock-tall', 1]], density: .9 },
+    volcano: { name: 'Volcano',        icon: '🌋', color: '#ff8a3d', ground: '#8a6a55', trail: '#4a3b37', stone: '#5c4b47', pebble: '#ffb36b',
+               plants: [['pebble', 4], ['rock', 2], ['rock-b', 2], ['stump', 2], ['rocks-sand', 1]], density: .22, tint: .55 },
+    sky:     { name: 'Sky Castle',     icon: '🏰', color: '#9fd8ff', float: true, stone: '#ffffff', pebble: '#ffffff' },
+    pirate:  { name: 'Pirate Cove',    icon: '🏴‍☠️', color: '#3fa7ff', ground: '#cdb27c', trail: '#e2c38a', stone: '#b98a58', pebble: '#f0d7a8',
+               plants: [['palm-pirate', 3], ['palm-bend', 2], ['barrel', 2], ['crate', 2], ['rocks-sand-b', 1], ['grass', 3], ['bush', 2], ['flower-yellow', 1]], density: .45 },
+    lagoon:  { name: 'Mermaid Lagoon', icon: '🧜', color: '#5fe3d0', secret: true, ground: '#e9dcae', trail: '#f6e6b8', stone: '#ffd4c8', pebble: '#ffe3d6' },
   },
 
   nodes: {
@@ -39,7 +30,7 @@ window.MAP_DATA = {
     b10: { x: 690,  y: 925, type: 'coin',   area: 'beach', next: ['b11'] },
     b11: { x: 580,  y: 905, type: 'event',  area: 'beach', next: [
             { to: 'b12', label: '🏖️ Beach Road', hint: 'The usual way' },
-            { to: 't1',  label: '🌊 Secret Sandbar', hint: 'Only at Low Tide!', when: 'lowtide' } ] },
+            { to: 't1',  label: '🌊 Secret Sandbar', hint: 'Only at Low Tide!', when: 'secret' } ] },
     b12: { x: 475,  y: 875, type: 'coin',   area: 'beach', star: true, next: ['b13'] },
     b13: { x: 375,  y: 825, type: 'shop',   area: 'beach', name: 'Beach Shack', next: [
             { to: 'j1', label: '🌴 Jungle Trail', hint: 'Long and safe' },
@@ -112,7 +103,7 @@ window.MAP_DATA = {
   // Pictures sprinkled on the map (pure decoration). size is in map units.
   // In 3D: 🌋 is the volcano, 🏰 the sky castle, 🌴 🗿 ⛵ 🏴‍☠️ 💎 🍄 ☁️ 🌈 become models, animals become little animated pictures.
   decorations: [
-    { icon: '🌋', x: 600, y: 360, size: 150 },
+    { icon: '🌋', x: 600, y: 360, size: 150, area: 'volcano' },
     { icon: '🔥', x: 590, y: 270, size: 40 },
     { icon: '🌴', x: 320, y: 600, size: 70 }, { icon: '🌴', x: 360, y: 470, size: 60 }, { icon: '🌴', x: 150, y: 720, size: 55 },
     { icon: '🌴', x: 560, y: 760, size: 55 }, { icon: '🦜', x: 330, y: 680, size: 42 }, { icon: '🐒', x: 560, y: 580, size: 46 },
@@ -123,4 +114,15 @@ window.MAP_DATA = {
     { icon: '🐳', x: 1500, y: 950, size: 60 }, { icon: '🦕', x: 150, y: 330, size: 54 }, { icon: '🍄', x: 250, y: 560, size: 30 },
     { icon: '🗿', x: 1150, y: 400, size: 46 }, { icon: '🌺', x: 1040, y: 780, size: 32 }, { icon: '🐢', x: 420, y: 960, size: 36 },
   ],
-};
+
+  // the classic sunny look (these are also the defaults for any map that leaves something out)
+  theme: {
+    sky: { top: '#3f9be8', horizon: '#c4ecff', sun: '#fff3c8' },
+    fog: { color: '#cfeeff', near: 170, far: 470 },
+    sea: { deep: '#1f74d6', shallow: '#4fe0e0', floor: '#d9c189' },
+    land: { base: '#8fcf5e', shore: '#f7e4b2',
+            basePlants: [['tree', 3], ['palm-lush', 2], ['bush', 3], ['bush-detailed', 2], ['flower-purple', 2], ['flower-red', 2], ['grass', 4], ['rock-b', 1]], baseDensity: .5 },
+    secretStyle: 'tide', warpStyle: 'tunnel', rocketStyle: 'rocket', wreck: true,
+    pirateShipNear: 'pirate',
+  },
+});

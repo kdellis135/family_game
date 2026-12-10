@@ -4,14 +4,18 @@
  * The engine is one long async story:  round start → every player's turn → mini-game (or boss) → repeat.
  * Whenever it needs a decision it calls `ask({...})`, which puts a prompt into the state and waits until the
  * right player answers from their own computer (see net-sync.js). Content lives in content-data.js and
- * map-data.js, mini-games in minigames/.
+ * maps/ (one file per map), mini-games in minigames/.
  *
  * Search for:  SPACE_HANDLERS (what each space does), useItem (items), applyEffect (cards and wheels),
  *              startRound (round events), bossFight, runMinigame, finishGame (bonus stars and awards).
  */
 (function () {
   'use strict';
-  const M = window.MAP_DATA, C = window.CONTENT, CFG = C.settings, NODES = M.nodes;
+  const C = window.CONTENT, CFG = C.settings;
+  // the map of the running game (maps/*.js). Set by newGame / continueGame from S.map.
+  let M = IslandMaps.current, NODES = M.nodes;
+  function useMap(id) { M = IslandMaps.use(id); NODES = M.nodes; return M; }
+  const ST = type => IslandMaps.spaceType(type, M);
   const SAVE_KEY = 'familyGame.islandOfWonders.save.v2';
 
   // test & debug hooks (see main.js): speed multiplier, autoplay bots, coverage counters, forced content
@@ -225,10 +229,12 @@
   }
 
   // ================================================================== map helpers
+  // a secret path (when: 'secret', or the old 'lowtide') is open while the round event says  open: ['secret']
+  const isOpen = (when, open) => open.includes(when) || ((when === 'secret' || when === 'lowtide') && (open.includes('secret') || open.includes('lowtide')));
   function exits(id) {
     const open = mods().open || [];
     return (NODES[id].next || []).map(e => typeof e === 'string' ? { to: e, label: '', hint: '' } : e)
-      .filter(e => !e.when || open.includes(e.when));
+      .filter(e => !e.when || isOpen(e.when, open));
   }
   function dists(from) {
     const d = { [from]: 0 }, q = [from];
@@ -237,7 +243,7 @@
   }
   function reachableNodes() {
     const open = mods().open || [];
-    return Object.keys(NODES).filter(id => NODES[id].area !== 'lagoon' || open.includes('lowtide'));
+    return Object.keys(NODES).filter(id => !(M.areas[NODES[id].area] || {}).secret || isOpen('secret', open));
   }
   function moveStar(ref, near) {
     const spots = Object.keys(NODES).filter(id => NODES[id].star && id !== S.star && !S.players.some(p => p.node === id));
@@ -258,7 +264,7 @@
   function visit(p, id) {
     const a = NODES[id].area;
     if (!p.stats.areas.includes(a)) p.stats.areas.push(a);
-    if (a === 'lagoon') p.stats.lagoon = true;
+    if ((M.areas[a] || {}).secret) p.stats.lagoon = true;     // walked the map's secret path
   }
   // shuffle-bag: every entry comes once before any repeats
   function draw(name, arr) {
@@ -333,7 +339,7 @@
       hat: p.bot ? (p.hat || '') : Net.isMine(p) && window.Passport ? Passport.hatFor(p.name) : '',
       node: M.start, coins: CFG.startCoins, stars: 0, items: [], trail: [], away: false, bonus: [],
       stats: { steps: 0, mgWins: 0, mgCoins: 0, duelWins: 0, kindness: 0, itemsUsed: 0, itemsBought: 0, lucky: 0,
-        challenges: 0, quizRight: 0, bosses: [], minigames: [], areas: ['beach'], lagoon: false, wonders: 0 },
+        challenges: 0, quizRight: 0, bosses: [], minigames: [], areas: [NODES[M.start].area], lagoon: false, wonders: 0 },
     };
   }
 
@@ -343,8 +349,12 @@
     const humans = players.filter(p => !p.bot);
     const nBots = Math.max(0, Math.min(4 - humans.length, (settings && settings.bots) | 0));
     players = humans.concat(makeBuddies(humans, nBots, settings && settings.botLevel));
+    // the island: the host's pick ('random' = Surprise me: a different island than last time if possible)
+    const want = settings && settings.map;
+    const mapId = want && IslandMaps.has(want) ? want : IslandMaps.random(S && S.map);
+    useMap(mapId);
     S = {
-      v: 2, gameId: Date.now().toString(36) + rnd(1e6).toString(36),
+      v: 2, gameId: Date.now().toString(36) + rnd(1e6).toString(36), map: M.id,
       mode: Net.role === 'local' ? 'local' : 'online', settings: settings || {},
       players: players.map(makePlayer),
       round: 1, maxRounds: rounds, bossEvery: (settings && settings.bossEvery) || opt.bossEvery,
@@ -358,12 +368,14 @@
     const d = dists(M.start);
     const near = Object.keys(NODES).filter(id => NODES[id].star && d[id] >= 6 && d[id] <= 12);
     S.star = pick(near.length ? near : Object.keys(NODES).filter(id => NODES[id].star));
-    log('🏝️ Welcome to the Island of Wonders! Find the ⭐ Star!');
+    log(`${M.icon || '🏝️'} Welcome to ${esc(M.name)}! Find the ⭐ Star!`);
     run();
   }
 
   function continueGame(saved) {
     S = saved;
+    S.map = IslandMaps.has(S.map) ? S.map : 'wonder';
+    useMap(S.map);
     S.prompt = null; S.dice = null; S.moving = null; S.screen = 'board'; S.mg = null; S.final = null; S.finishNow = false;
     S.players.forEach(p => { if (!p.bot) p.device = Net.myId; else p.device = 'cpu'; p.away = false; });
     log('▶ Welcome back! The adventure continues.');
@@ -400,8 +412,12 @@
   async function startRound() {
     S.dice = null; S.focus = 0;
     const last = S.round >= S.maxRounds;
+    // the secret-path event only comes on maps that have a secret path, and wears that map's name (Low Tide, Big Freeze…)
+    const secret = IslandMaps.secretOf(M);
+    const pool = C.events.filter(e => !e.finale && (secret || !(e.mods && e.mods.open)));
     let ev = IOW.forceEvent ? C.events.find(e => e.id === IOW.forceEvent) : null;
-    if (!ev) ev = last ? C.events.find(e => e.finale) : draw('events', C.events.filter(e => !e.finale));
+    if (!ev) ev = last ? C.events.find(e => e.finale) : draw('events', pool);
+    if (ev.mods && ev.mods.open && secret) ev = Object.assign({}, ev, secret);
     S.event = { id: ev.id, icon: ev.icon, name: ev.name, text: ev.text, color: ev.color, mods: ev.mods || {} };
     cover('events', ev.id);
     const boss = S.round % S.bossEvery === 0;
@@ -646,7 +662,7 @@
     let type = n.type;
     if (type === 'oops' && m.oopsToCoin) type = 'coin';
     fx({ k: 'flash', node: p.node });
-    const t = C.spaceTypes[type];
+    const t = ST(type);
     if (m.fog && type !== 'start') {
       banner(t.icon, `It's a ${esc(t.name)}!`, t.color, '🌫️ The fog clears…', 1100);
       sync(); await sleep(1000);
@@ -819,9 +835,10 @@
     },
 
     async warp(pi, n, depth) {
-      banner('🕳️', `${n.name || 'Secret tunnel'}!`, '#a0703c', 'Zoooom!', 1100);
-      await flyTo(pi, n.warpTo, '🕳️');
-      log(`🕳️ ${pn(S.players[pi])} zoomed through the tunnel`);
+      const t = ST('warp');
+      banner(t.icon, `${esc(n.name || t.name)}!`, t.color, 'Zoooom!', 1100);
+      await flyTo(pi, n.warpTo, t.icon);
+      log(`${t.icon} ${pn(S.players[pi])} zoomed through the ${esc(n.name || t.name)}`);
       await land(pi, depth + 1);
     },
 
@@ -830,12 +847,13 @@
       const pool = reachableNodes().filter(id => id !== p.node && NODES[id].type !== 'rocket');
       const dests = shuffle(pool).slice(0, 3);
       snd('whoosh');
-      const to = await ask({ pi, kind: 'rocket', style: 'dock', title: '🚀 Rocket Launch! Where to?',
+      const rt = ST('rocket');
+      const to = await ask({ pi, kind: 'rocket', style: 'dock', title: `${rt.icon} ${esc(n.name || rt.name)}! Where to?`,
         body: 'Click a glowing place on the map, or press 1, 2 or 3.',
         buttons: dests.map((id, k) => ({ label: `${M.areas[NODES[id].area].icon} ${k + 1}`, value: id, key: String(k + 1), cls: 'blue', primary: k === 0 })),
         arrows: dests.map((id, k) => ({ node: id, value: id, label: M.areas[NODES[id].area].name })) });
-      await flyTo(pi, to, '🚀');
-      log(`🚀 ${pn(p)} rocketed to ${M.areas[NODES[to].area].name}`);
+      await flyTo(pi, to, rt.icon);
+      log(`${rt.icon} ${pn(p)} flew to ${M.areas[NODES[to].area].name}`);
       await land(pi, depth + 1);
     },
 
@@ -1253,7 +1271,7 @@
       const p = S.players[r.pi], s = p.stats;
       r.g = { stars: p.stars, coins: p.coins, mgWins: s.mgWins, mgCoins: s.mgCoins, duelWins: s.duelWins, steps: s.steps, kindness: s.kindness,
         itemsUsed: s.itemsUsed, itemsBought: s.itemsBought, lucky: s.lucky, challenges: s.challenges, quizRight: s.quizRight,
-        areas: s.areas.length, lagoon: s.lagoon, champion: r.place === 0 && !alone, bosses: s.bosses.slice(), wonders: s.wonders, minigames: s.minigames.slice() };
+        areas: s.areas.length, lagoon: s.lagoon, champion: r.place === 0 && !alone, bosses: s.bosses.slice(), wonders: s.wonders, minigames: s.minigames.slice(), map: S.map };
     });
     const built = S.wonder.built;
     const bosses = [...new Set(S.players.flatMap(p => p.stats.bosses))].map(id => C.bosses.find(b => b.id === id).icon);

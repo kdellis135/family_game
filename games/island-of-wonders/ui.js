@@ -4,7 +4,8 @@
  */
 (function () {
   'use strict';
-  const M = window.MAP_DATA, C = window.CONTENT;
+  const C = window.CONTENT;
+  let M = IslandMaps.current;          // the map of the game on screen (follows S.map)
   const $ = s => document.querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pct = (v, of) => (v / of * 100).toFixed(3) + '%';
@@ -23,7 +24,7 @@
 
   // ------------------------------------------------------------------ helpers
   const node = id => M.nodes[id];
-  const spaceType = t => C.spaceTypes[t] || C.spaceTypes.coin;
+  const spaceType = t => IslandMaps.spaceType(t, M);
   const exitsOf = n => (n.next || []).map(e => typeof e === 'string' ? { to: e } : e);
   function canAct(P) {
     if (!P || !S) return false;
@@ -38,80 +39,16 @@
   const BTN = { green: 'go', blue: 'blue', purple: 'violet', gray: 'ghost', red: 'danger', gold: 'primary' };
   const btnCls = c => String(c || '').split(/\s+/).map(x => BTN[x] || x).join(' ');
 
-  // ------------------------------------------------------------------ map building (once)
-  function smooth(pts, close = true) {
-    const n = pts.length;
-    let d = `M${pts[0][0]},${pts[0][1]}`;
-    for (let i = 0; i < (close ? n : n - 1); i++) {
-      const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
-      const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
-      const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
-      d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0]},${p2[1]}`;
-    }
-    return d + (close ? 'Z' : '');
-  }
-  const ISLAND = M.coast || [[110, 600], [140, 420], [230, 290], [380, 190], [560, 130], [760, 150], [950, 215], [1120, 200], [1260, 180],
-    [1390, 250], [1490, 370], [1565, 520], [1575, 670], [1510, 780], [1390, 830], [1250, 885], [1100, 935], [950, 960],
-    [800, 980], [650, 980], [480, 950], [330, 905], [210, 835], [130, 720]];
-  const scale = (pts, k, cx = 820, cy = 560) => pts.map(([x, y]) => [Math.round(cx + (x - cx) * k), Math.round(cy + (y - cy) * k)]);
-
+  // ------------------------------------------------------------------ the flat map (built once per map; maps/maps.js draws it)
+  let builtFor = null;
   function buildMap() {
     const svg = $('#mapSvg');
-    const W = M.width, H = M.height;
-    const parts = [];
-    parts.push(`<defs>
-      <radialGradient id="gSea" cx="50%" cy="45%" r="75%"><stop offset="0" stop-color="#7fe3ff"/><stop offset=".6" stop-color="#36b5f0"/><stop offset="1" stop-color="#1b7fd6"/></radialGradient>
-      <radialGradient id="gGrass" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="#b6f08a"/><stop offset="1" stop-color="#79d35a"/></radialGradient>
-      <radialGradient id="gLagoon" cx="50%" cy="50%" r="55%"><stop offset="0" stop-color="#bff7ff"/><stop offset="1" stop-color="#4fd2e6"/></radialGradient>
-      <radialGradient id="gVolc" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#c97a4a"/><stop offset="1" stop-color="#8a4b2c"/></radialGradient>
-      <pattern id="pWave" width="120" height="60" patternUnits="userSpaceOnUse"><path d="M0 30 q15 -10 30 0 t30 0" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="3"/></pattern>
-      <filter id="fShadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#0a3b6b" flood-opacity=".35"/></filter>
-    </defs>`);
-    parts.push(`<rect width="${W}" height="${H}" fill="url(#gSea)"/><rect width="${W}" height="${H}" fill="url(#pWave)" class="waves"/>`);
-    parts.push(`<path d="${smooth(scale(ISLAND, 1.04))}" fill="rgba(255,255,255,.45)"/>`);
-    parts.push(`<path d="${smooth(ISLAND)}" fill="#ffe2a1" filter="url(#fShadow)"/>`);
-    parts.push(`<path d="${smooth(scale(ISLAND, .9))}" fill="url(#gGrass)"/>`);
-    // areas
-    parts.push(`<path d="${smooth([[175, 470], [300, 400], [470, 440], [540, 600], [500, 770], [330, 810], [180, 720]])}" fill="#4caf50" opacity=".55"/>`);
-    parts.push(`<path d="${smooth([[300, 340], [420, 210], [620, 150], [790, 190], [820, 300], [660, 430], [430, 440]])}" fill="url(#gVolc)" opacity=".75"/>`);
-    parts.push(`<path d="${smooth([[1180, 420], [1330, 380], [1500, 470], [1540, 640], [1460, 770], [1300, 760], [1220, 600]])}" fill="#d9b77a" opacity=".6"/>`);
-    parts.push(`<path d="${smooth([[560, 790], [700, 660], [900, 590], [1120, 520], [1270, 470], [1290, 560], [1140, 650], [940, 720], [740, 800], [600, 850]])}" fill="url(#gLagoon)" stroke="#fff" stroke-width="5" stroke-opacity=".6"/>`);
-    // sky castle clouds
-    const sky = ['s1', 's2', 's3', 's4', 's5'].map(id => M.nodes[id]).filter(Boolean);
-    sky.forEach(n => parts.push(`<ellipse cx="${n.x}" cy="${n.y + 12}" rx="95" ry="48" fill="#fff" opacity=".92"/>`));
-    parts.push(`<path d="M710,170 C700,130 760,130 750,100 S790,90 790,85" fill="none" stroke="#3fae4a" stroke-width="12" stroke-linecap="round"/>`);
-    // edges
-    const edges = [];
-    Object.entries(M.nodes).forEach(([id, n]) => exitsOf(n).forEach(e => {
-      const m = M.nodes[e.to];
-      if (!m) return;
-      const mx = (n.x + m.x) / 2, my = (n.y + m.y) / 2;
-      const dx = m.x - n.x, dy = m.y - n.y;
-      const cx = mx - dy * 0.12, cy = my + dx * 0.12;
-      const d = `M${n.x},${n.y} Q${cx.toFixed(1)},${cy.toFixed(1)} ${m.x},${m.y}`;
-      const cls = e.when ? `edge cond cond-${e.when}` : 'edge';
-      edges.push(`<g class="${cls}"><path d="${d}" class="e-base"/><path d="${d}" class="e-dash"/></g>`);
-      // direction chevron halfway
-      const ang = Math.atan2(dy, dx) * 180 / Math.PI;
-      const hx = 0.25 * n.x + 0.5 * cx + 0.25 * m.x, hy = 0.25 * n.y + 0.5 * cy + 0.25 * m.y;
-      edges.push(`<path class="chev ${e.when ? 'cond cond-' + e.when : ''}" d="M-7,-8 L5,0 L-7,8" transform="translate(${hx.toFixed(1)},${hy.toFixed(1)}) rotate(${ang.toFixed(1)})"/>`);
-    }));
-    parts.push(`<g class="edges">${edges.join('')}</g>`);
-    // decorations
-    parts.push(`<g class="decos">${M.decorations.map(d => `<text x="${d.x}" y="${d.y}" font-size="${d.size}" text-anchor="middle" dominant-baseline="central">${d.icon}</text>`).join('')}</g>`);
-    // nodes
-    parts.push(`<g class="nodes">${Object.entries(M.nodes).map(([id, n]) => {
-      const t = spaceType(n.type);
-      return `<g class="node area-${n.area}" data-id="${id}" transform="translate(${n.x},${n.y})">
-        <circle r="34" class="n-ring"/><circle r="28" class="n-fill" fill="${t.color}"/>
-        <text class="n-ic" font-size="30" text-anchor="middle" dominant-baseline="central" y="2">${t.icon}</text>
-        ${n.name ? `<text class="n-name" y="54" text-anchor="middle">${esc(n.name)}</text>` : ''}
-      </g>`;
-    }).join('')}</g>`);
-    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    svg.innerHTML = parts.join('');
+    svg.setAttribute('viewBox', `0 0 ${M.width} ${M.height}`);
+    svg.innerHTML = IslandMaps.svg(M);
     svg.querySelectorAll('.node').forEach(g => g.addEventListener('click', () => nodeInfo(g.dataset.id)));
-    built = true;
+    $('#mapLayer').querySelectorAll('.token, .pick, .star-marker').forEach(t => t.remove());
+    $('#mapLayer').dataset.arrows = '';
+    built = true; builtFor = M.id;
   }
 
   // a click on a space (flat map or 3D board): a path choice if one is offered there, otherwise info about it
@@ -151,6 +88,9 @@
   function render(state) {
     S = state;
     if (!S) return;
+    // the game's island (joiners learn it from the host's state)
+    if (S.map && S.map !== IslandMaps.currentId && IslandMaps.has(S.map)) IslandMaps.use(S.map);
+    if (M !== IslandMaps.current) { M = IslandMaps.current; built = false; }
     const b3 = B3();
     if (!b3 && !built) buildMap();
     if (S.gameId !== lastGameId) {      // a new game: forget the old one
@@ -269,8 +209,7 @@
     const svg = $('#mapSvg');
     const m = mods();
     svg.classList.toggle('fog', !!m.fog);
-    (m.open ? ['lowtide'] : []).forEach(() => {});
-    svg.classList.toggle('open-lowtide', !!(m.open && m.open.includes('lowtide')));
+    svg.classList.toggle('open-secret', !!(m.open && m.open.length));
     // node icons (fog hides them, except where someone stands)
     const occupied = new Set(S.players.map(p => p.node));
     svg.querySelectorAll('.node').forEach(g => {

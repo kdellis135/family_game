@@ -17,7 +17,7 @@
 
   function blank(name) {
     return { name, games: 0, wins: 0, stars: 0, coins: 0, mgWins: 0, quizRight: 0, bestStars: 0,
-      minigamesPlayed: {}, stamps: {}, hat: '🧢', seen: [], last: null };
+      minigamesPlayed: {}, mapsPlayed: {}, stamps: {}, hat: '🧢', seen: [], last: null };
   }
   function get(d, name) {
     const k = keyOf(name);
@@ -50,6 +50,7 @@
       if (g.champion) r.wins++;
       r.bestStars = Math.max(r.bestStars, g.stars);
       (g.minigames || []).forEach(id => { r.minigamesPlayed[id] = (r.minigamesPlayed[id] || 0) + 1; });
+      if (g.map) r.mapsPlayed[g.map] = (r.mapsPlayed[g.map] || 0) + 1;
       r.last = new Date().toISOString().slice(0, 10);
       const fresh = [];
       C.stamps.forEach(s => {

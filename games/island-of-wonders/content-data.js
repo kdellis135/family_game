@@ -2,7 +2,7 @@
  * ISLAND OF WONDERS v2 — ALL THE FUN CONTENT
  * ===========================================
  * Everything here is plain data, so it's easy to change or add more.
- * Each section explains how to add your own. (The map itself is in map-data.js,
+ * Each section explains how to add your own. (The maps are in the maps/ folder,
  * the mini-games are in the minigames/ folder.)
  */
 window.CONTENT = {
@@ -80,7 +80,7 @@ window.CONTENT = {
    * mods you can use (mix and match):
    *   coinMult: 2        blue/red spaces worth ×2         mgMult: 2      mini-game prizes ×2
    *   oopsToCoin: true   red spaces act like blue ones    eventBonus: 5  extra coins on ❓ spaces
-   *   fog: true          spaces are hidden                open: ['lowtide']  opens secret paths
+   *   fog: true          spaces are hidden                open: ['secret']  opens the map's secret path
    *   shopMult: 0.5      shop prices ×0.5                 extraSteps: 2  walk 2 extra steps
    *   starCost: 10       price of a star                  dice: 2        everyone rolls 2 dice
    *   dieMax: 3          dice only go up to 3             stepCoins: 1   coins for every step
@@ -91,7 +91,8 @@ window.CONTENT = {
     { id: 'rainbow', icon: '🌈', name: 'Rainbow Day',   color: '#ff7ad9', text: 'Blue spaces and mini-game prizes are DOUBLED!', mods: { coinMult: 2, mgMult: 2 } },
     { id: 'pirates', icon: '🏴‍☠️', name: 'Pirate Ship',  color: '#3f6fd8', text: 'Pirates hid treasure on every ❓ space: +6 coins!', mods: { eventBonus: 6 } },
     { id: 'fog',     icon: '🌫️', name: 'Foggy Day',     color: '#8c97b0', text: 'Thick fog! You can\'t see what the spaces are...', mods: { fog: true } },
-    { id: 'lowtide', icon: '🌊', name: 'Low Tide',      color: '#15c3c3', text: 'The sea went out! The secret Sandbar across Mermaid Lagoon is open.', mods: { open: ['lowtide'] } },
+    // the secret-path event: each map gives it its own name, icon and text (maps/*.js `secret`), e.g. Low Tide or Big Freeze
+    { id: 'lowtide', icon: '🌊', name: 'Low Tide',      color: '#15c3c3', text: 'The sea went out! A secret path is open.', mods: { open: ['secret'] } },
     { id: 'market',  icon: '🛍️', name: 'Market Day',    color: '#ffb020', text: 'Everything in the shops is half price!', mods: { shopMult: 0.5 } },
     { id: 'wind',    icon: '🌬️', name: 'Tailwind',      color: '#6cc0ff', text: 'A big breeze pushes everyone: +2 steps on every roll!', mods: { extraSteps: 2 } },
     { id: 'shooting',icon: '🌠', name: 'Shooting Star', color: '#a66bff', text: 'Stars cost only 10 coins this round!', mods: { starCost: 10 } },
@@ -288,7 +289,7 @@ window.CONTENT = {
     { id: 'duel',     icon: '⚔️', name: 'Friendly Fencer',  desc: 'Win a duel',                   check: g => g.duelWins >= 1 },
     { id: 'shopper',  icon: '🛍️', name: 'Shopaholic',       desc: 'Buy 3 items in one game',      check: g => g.itemsBought >= 3 },
     { id: 'explorer', icon: '🗺️', name: 'Island Explorer',  desc: 'Visit 5 areas in one game',    check: g => g.areas >= 5 },
-    { id: 'lagoon',   icon: '🧜', name: 'Mermaid Friend',   desc: 'Walk the secret Sandbar',      check: g => g.lagoon },
+    { id: 'lagoon',   icon: '🧜', name: 'Secret Finder',    desc: 'Walk a secret path (Low Tide, Big Freeze…)', check: g => g.lagoon },
     { id: 'quiz5',    icon: '🎓', name: 'Quiz Whiz',        desc: 'Answer 5 quizzes right (all time)', check: (g, l) => l.quizRight >= 5 },
     { id: 'wonder',   icon: '🏯', name: 'Wonder Builder',   desc: 'Build a family Wonder together', check: g => g.wonders >= 1 },
     { id: 'kind',     icon: '💖', name: 'Big Heart',        desc: 'Share or donate 10 coins in one game', check: g => g.kindness >= 10 },
@@ -296,6 +297,12 @@ window.CONTENT = {
     { id: 'games5',   icon: '📅', name: 'Island Regular',   desc: 'Play 5 games',                 check: (g, l) => l.games >= 5 },
     { id: 'games10',  icon: '🏝️', name: 'Island Legend',    desc: 'Play 10 games',                check: (g, l) => l.games >= 10 },
     { id: 'allgames', icon: '🎪', name: 'Tried Them All',   desc: 'Play every mini-game at least once', check: (g, l) => window.MiniGames && MiniGames.list.every(m => l.minigamesPlayed[m.id]) },
+    // one stamp per island (g.map = the island of the finished game), and one for visiting them all
+    { id: 'map-wonder', icon: '🏝️', name: 'Wonder Island',   desc: 'Finish a game on Wonder Island',   check: g => g.map === 'wonder' },
+    { id: 'map-frost',  icon: '❄️', name: 'Frostfall Isles', desc: 'Finish a game on Frostfall Isles', check: g => g.map === 'frost' },
+    { id: 'map-candy',  icon: '🍭', name: 'Sugarloaf Reef',  desc: 'Finish a game on Sugarloaf Reef',  check: g => g.map === 'candy' },
+    { id: 'map-cove',   icon: '🏮', name: 'Lantern Cove',    desc: 'Finish a game on Lantern Cove',    check: g => g.map === 'cove' },
+    { id: 'traveller',  icon: '🧭', name: 'World Traveller', desc: 'Play on every island',             check: (g, l) => window.IslandMaps && IslandMaps.list.every(m => (l.mapsPlayed || {})[m.id]) },
   ],
 
   /*
@@ -328,5 +335,9 @@ window.CONTENT = {
     { icon: '🎓', name: 'Grad Cap',     stamp: 'quiz5' },
     { icon: '👑', name: 'Crown',        stamp: 'champ' },
     { icon: '🪐', name: 'Space Ring',   stamp: 'stars3' },
+    { icon: '❄️', name: 'Snowflake',    stamp: 'map-frost' },
+    { icon: '🍭', name: 'Lollipop',     stamp: 'map-candy' },
+    { icon: '🏴‍☠️', name: 'Pirate Flag',  stamp: 'map-cove' },
+    { icon: '🧭', name: 'Explorer Compass', stamp: 'traveller' },
   ],
 };
