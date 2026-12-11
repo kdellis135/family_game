@@ -105,7 +105,11 @@ world3d.js      the 3D view (Three.js): scenery, camera, lights, explosions, qua
                    ✏️ WORLDS at the top: the scenery under each stage (ground, models, clouds, colours)
 scenery3d.js    the land, sea, clouds and space far below: streamed farmland/city/candy land that
                    never repeats, a wave shader with foam and glints, layered clouds with shadows, nebulas
-actors3d.js     3D planes, enemies, bosses and pickups, built from simple shapes in code
+planes3d.js     the pilots' six realistic planes (prop fighter, biplane, jet, star fighter, tank buster,
+                   stealth jet) and helper drones, all built in code: shaped bodies, airfoil wings,
+                   glass canopies, spinning props, afterburners, nav lights and a paint shader that
+                   puts each pilot's colour, skin, star roundel and panel lines on the plane
+actors3d.js     3D enemies, bosses and pickups, built from simple shapes in code
 game.js         game logic, waves, online sync, screens and HUD (the 2D canvas on top draws the
                    enemy bullets, warnings and labels, so bullets always stay the clearest thing)
 sprites.js      the flat 2D look, used when the computer can't show 3D
@@ -119,7 +123,8 @@ assets/         3D scenery models (Kenney, CC0; see assets/CREDITS.txt)
 - **Difficulty**: hearts, bullet speed, how many bullets, warning time, respawn time for Easy / Normal / Hard (`difficulties`)
 - **Planes, paint jobs and trails**, and how to unlock them (`planes`, `skins`, `trails`)
 - **Power-ups, hangar shop prices, keys and awards** (`powerups`, `shop`, `controls`, `awards`)
-- **Graphics**: Auto / High / Medium / Low on the setup screen and in the pause menu. Auto starts high and steps down if the game gets choppy.
+- **Shots**: every player shot has a bright core, a dark rim, a glow and a short trail in the pilot's colour, and missiles leave flame and smoke, so they stand out over every stage. The look is painted in `paintShot` in `world3d.js`. Enemy bullets stay round, pink-red danger dots drawn on top (`sprites.js`).
+- **Graphics**: High or Medium on the setup screen and in the pause menu. Medium draws fewer pixels, simpler planes and fewer clouds and sparks, for laptops with built-in graphics. Switching takes a moment ("Applying graphics…" shows while it does), and the game never changes it by itself.
 - Add `?debug=1` to the address for test keys: 9 = invincible, 0 = skip to the boss, - = hurt the boss, = = clear the stage.
 
 ## ✏️ Changing Puddlewick Farm

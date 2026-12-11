@@ -401,3 +401,17 @@ body.narrow .top-bar { left: 12px; width: calc(100% - 24px); }
   .diff-grid { grid-template-columns: 1fr; }
   .hp-planes, .g-planes { grid-template-columns: repeat(3, 1fr); }
 }
+
+/* "Applying graphics…": a calm pill in the middle of the screen while the graphics level changes */
+.gfx-busy {
+  position: fixed; left: 50%; top: 50%; z-index: 10000; transform: translate(-50%, -50%) scale(.94); opacity: 0;
+  display: flex; align-items: center; gap: 14px; padding: 16px 26px 16px 18px; border-radius: 999px;
+  background: linear-gradient(180deg, rgba(40, 48, 104, .97), rgba(22, 27, 66, .97)); border: 1px solid var(--uk-line-2);
+  box-shadow: 0 18px 50px rgba(0, 0, 12, .55), 0 0 0 6px rgba(255, 255, 255, .04); color: var(--uk-text);
+  transition: opacity .18s ease, transform .18s ease; pointer-events: none;
+}
+.gfx-busy.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.gfx-busy b { display: block; font: 700 1.05rem var(--uk-display); letter-spacing: .01em; }
+.gfx-busy small { display: block; font: 500 .8rem var(--uk-font); color: var(--uk-text-2); margin-top: 2px; }
+.gb-spin { width: 30px; height: 30px; border-radius: 50%; border: 3.5px solid rgba(255, 255, 255, .15); border-top-color: var(--uk-sun); border-right-color: var(--uk-pink, #ff5fb4); animation: sk-spin .75s linear infinite; flex: none; }
+@keyframes sk-spin { to { transform: rotate(360deg); } }

@@ -8,7 +8,9 @@
  *   Everything below z = 0 is the scrolling world: sea, fields, city, candy land, clouds and space.
  *
  *   WORLDS (below) describes the scenery of each stage: easy to edit, matched by stage id.
- *   Quality: Auto / High / Medium / Low (pixel budget, scenery detail, particle budget), like Rainbow Rally.
+ *   Graphics: High / Medium. Switching only touches cheap knobs (render resolution, how many scenery props
+ *   and cloud decks are shown, particle budget, which pre-built level of detail the planes show), and every
+ *   shader both levels use is compiled up front (prewarm), so a switch never rebuilds anything.
  *
  * game.js is a classic script, so this module publishes itself as window.Sky3D.
  */
@@ -16,6 +18,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as A from './actors3d.js';
 import * as SC from './scenery3d.js';
+import * as PL from './planes3d.js';
 
 const D = window.SKY_DATA, SP = window.SkySprites;
 const FW = D.field.w, FH = D.field.h, TAU = Math.PI * 2;
@@ -98,16 +101,18 @@ export const WORLDS = {
 const WORLD_SPEED = 46;             // base scroll speed (units per second) of the ground
 
 // ------------------------------------------------------------------ quality
+// Medium keeps the look (same shaders, same world) but draws fewer pixels, fewer props and particles and
+// lighter planes, which is what an ordinary laptop with built-in graphics needs to stay smooth.
 const QUALITY = {
-  high:   { pixels: 2.6e6, maxPR: 2,    detail: 1,   particles: 1 },
-  medium: { pixels: 1.5e6, maxPR: 1.25, detail: .65, particles: .7 },
-  low:    { pixels: .8e6,  maxPR: 1,    detail: .35, particles: .45 },
+  high:   { pixels: 2.6e6, maxPR: 2, detail: 1,  particles: 1,   hiPlanes: true },
+  medium: { pixels: 1.2e6, maxPR: 1, detail: .6, particles: .65, hiPlanes: false },
 };
-const LEVELS = ['low', 'medium', 'high'];
 const QKEY = 'skySquad.quality.v1';
-let qPref = (() => { try { return localStorage.getItem(QKEY) || 'auto'; } catch (e) { return 'auto'; } })();
-let qLevel = qPref === 'auto' ? 'high' : qPref;
-const perf = { frames: 0, time: 0, fps: 60, lowFor: 0, drops: 0, calls: 0, tris: 0 };
+// old choices: Auto / High → High, Low / Medium → Medium
+const migrateQ = v => v === 'low' || v === 'medium' ? 'medium' : 'high';
+let qLevel = (() => { try { const v = migrateQ(localStorage.getItem(QKEY) || 'high'); localStorage.setItem(QKEY, v); return v; } catch (e) { return 'high'; } })();
+let qPref = qLevel;
+const perf = { frames: 0, time: 0, fps: 60, calls: 0, tris: 0, warm: 0 };
 const Q = () => QUALITY[qLevel];
 
 let renderer = null, canvas = null, W = 1, H = 1, PR = 1;
@@ -123,7 +128,7 @@ function init() {
   canvas = document.createElement('canvas'); canvas.id = 'cv3d';
   game.insertBefore(canvas, overlay);
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: qPref !== 'low', powerPreference: 'high-performance', stencil: false });
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance', stencil: false });
   } catch (e) { console.warn('Sky Squad: no WebGL, using the 2D look', e); canvas.remove(); return false; }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -142,6 +147,7 @@ function init() {
   flashQuad.onBeforeRender = () => {}; camera.add(flashQuad); flashQuad.position.set(0, 0, -50); flashQuad.scale.set(200, 200, 1);
   scene.add(camera);
   A.initActors(renderer, null);
+  PL.planeEnv(renderer);
   resize();
   window.addEventListener('resize', resize);
   readyP = loadAssets().catch(e => { console.warn('Sky Squad: 3D models failed to load', e); assets = { world: {}, kit: {} }; });
@@ -173,23 +179,21 @@ function resize() {
   renderer.setPixelRatio(PR);
   renderer.setSize(W, H, false);
 }
-function setQuality(pref) {
-  qPref = pref; try { localStorage.setItem(QKEY, pref); } catch (e) { /* ignore */ }
-  qLevel = pref === 'auto' ? 'high' : pref;
-  applyQuality();
-}
-function applyQuality() {
+/** High / Medium. Only cheap knobs change; returns how long it took (ms). */
+function setQuality(level) {
+  const t0 = performance.now();
+  qLevel = qPref = migrateQ(level);
+  try { localStorage.setItem(QKEY, qLevel); } catch (e) { /* ignore */ }
   resize();
   if (world) world.detail.forEach(m => { m.count = Math.max(0, Math.round(m.userData.full * Q().detail)); });
+  for (const a of actors.values()) if (a.kind === 'p') a.m.setLod(Q().hiPlanes);
+  return performance.now() - t0;
 }
+// frame rate, for the stats only (the player's choice is never changed behind their back)
 function trackPerf(dt) {
   perf.frames++; perf.time += dt;
   if (perf.time < 2) return;
   perf.fps = perf.frames / perf.time; perf.frames = 0; perf.time = 0;
-  if (qPref !== 'auto' || document.hidden) return;
-  if (perf.fps < 40) perf.lowFor++; else perf.lowFor = 0;
-  const i = LEVELS.indexOf(qLevel);
-  if (perf.lowFor >= 2 && i > 0) { qLevel = LEVELS[i - 1]; perf.lowFor = 0; perf.drops++; applyQuality(); }
 }
 
 // =====================================================================================================
@@ -551,7 +555,7 @@ function makeWeather(stage, spec, r) {
 let FX3 = null;     // { add: Particles, soft: Particles, debris, shots: Quads }
 const actors = new Map();
 let frameNo = 0;
-const PLANE_SCALE = .9;
+const PLANE_SCALE = 1;
 let GLOW_MAT = null;
 function glowSprite(color, size, opacity = 1) {
   if (!GLOW_MAT) { GLOW_MAT = new THREE.SpriteMaterial({ map: partAtlas(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }); setSpriteTile(GLOW_MAT, TILE.glow); }
@@ -568,38 +572,61 @@ function shieldMesh(r) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 18), SHIELD_MAT.clone());
   return m;
 }
-function badgeSprite(avatar, color, size) {
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: A.emojiTexture(avatar || '🙂', 96, color), transparent: true, depthTest: false, fog: false }));
-  sp.scale.setScalar(size); sp.renderOrder = 8; return sp;
-}
 
+// a player's aircraft (planes3d.js) with nav lights, engine glow, shield, helper drones and contrails
+const NAV_COL = { r: '#ff3347', g: '#3dff7a', w: '#ffffff' };
+let SHADOW_MAT = null;
 function makePlayerActor(p) {
   const pl = D.planes.find(x => x.id === p.plane) || D.planes[0];
-  const m = A.makePlane(pl.shape, p.color, p.skin);
+  const m = PL.makeAircraft(pl.shape, p.color, p.skin, { lod: Q().hiPlanes ? 'hi' : 'lo' });
   const root = new THREE.Group(); root.add(m.group); m.group.scale.setScalar(PLANE_SCALE);
-  const badge = badgeSprite(p.avatar, p.color, 19); badge.position.set(0, (m.badge.y - 2) * PLANE_SCALE, 40); root.add(badge);
-  const glows = (m.exhaust || []).map(([x, y, z, s]) => { const g = glowSprite('#ffb347', s * 5); g.position.set(x, y - 2, z); m.tilt.add(g); return g; });
-  const form = glowSprite('#7fd6ff', 110, .0); form.position.z = -14; root.add(form);
-  const shield = shieldMesh(38); shield.visible = false; root.add(shield);
-  const drones = [A.makeDrone(), A.makeDrone()]; drones.forEach(d => { d.scale.setScalar(.95); d.visible = false; root.add(d); });
+  const own = [];
+  const glow = (color, size, op, x, y, z, parent) => { const g = glowSprite(color, size, op); g.position.set(x, y, z); parent.add(g); own.push(g.material); return g; };
+  const glows = (m.exhaust || []).map(([x, y, z, s]) => glow('#ffb347', s * 3.4, .8, x, y - 1, z, m.tilt));
+  const nav = (m.nav || []).map(([x, y, z, c]) => { const g = glow(NAV_COL[c], c === 'w' ? 7 : 9, .9, x, y, z + .6, m.tilt); g.userData.c = c; return g; });
+  const strobes = (m.tips || []).map(([x, y, z]) => glow('#ffffff', 22, 0, x, y + 2, z + 1, m.tilt));
+  const form = glow('#7fd6ff', 110, 0, 0, 0, -14, root);
+  // a soft drop shadow (the plane's silhouette, flattened) gives depth and lifts the plane off bright backgrounds
+  if (!SHADOW_MAT) SHADOW_MAT = new THREE.MeshBasicMaterial({ color: '#06091a', transparent: true, opacity: .24, depthFunc: THREE.LessDepth, fog: false });
+  const shadow = new THREE.Mesh(m.shadowGeo, SHADOW_MAT); shadow.renderOrder = 2.5; root.add(shadow);
+  const shield = shieldMesh(38); shield.visible = false; root.add(shield); own.push(shield.material, shield.geometry);
+  const drones = [PL.makeDrone(m.mat), PL.makeDrone(m.mat)]; drones.forEach(d => { d.visible = false; root.add(d); own.push(...d.children.slice(1).map(c => c.geometry)); });
+  // wingtip markers (contrails start here)
+  const tips = (m.tips || []).map(([x, y, z]) => { const o = new THREE.Object3D(); o.position.set(x, y - 1, z); m.tilt.add(o); return o; });
+  root.userData.own = own;
   scene.add(root);
-  return { kind: 'p', root, m, badge, glows, form, shield, drones, key: pl.shape + p.color + p.skin, tilt: 0, roll: 0 };
+  return { kind: 'p', root, m, shadow, glows, nav, strobes, form, shield, drones, tips, trails: tips.map(() => []), key: pl.shape + p.color + p.skin, tilt: 0, pitch: 0, px: p.x, py: p.y, spd: 0, phase: Math.random() * 2 };
 }
+const AIR = 230;            // how fast the air (and so the contrails) streams past the planes
 function updatePlayer(a, p, t, dt) {
   a.root.position.set(wx(p.x), wy(p.y), 0);
+  // speed from the movement on screen (also works for players on other computers)
+  const vx = dt > 0 ? (p.x - a.px) / dt : 0, vy = dt > 0 ? (p.y - a.py) / dt : 0;
+  a.px = p.x; a.py = p.y;
+  if (dt > 0) a.spd += (Math.min(900, Math.hypot(vx, vy)) - a.spd) * Math.min(1, dt * 6);
   const target = clamp((p.vx || 0) / (p.speed || 300), -1, 1);
-  a.tilt += (target - a.tilt) * Math.min(1, dt * 9);
+  a.tilt += (target - a.tilt) * Math.min(1, dt * 7);
+  a.pitch += (clamp(-vy / 320, -1, 1) - a.pitch) * Math.min(1, dt * 5);
   const down = !!p.down;
-  a.m.tilt.rotation.y = a.tilt * .75 + (down ? Math.sin(t * 3) * .4 : 0);
-  a.m.group.rotation.z = -a.tilt * .12 + (down ? Math.sin(t * 2) * .2 : 0);
-  a.m.group.rotation.x = -.12;
+  // gentle banking into turns, a slight nose-up / nose-down when climbing or slowing
+  a.m.tilt.rotation.y = a.tilt * .55 + (down ? Math.sin(t * 3) * .4 : 0);
+  a.m.group.rotation.z = -a.tilt * .1 + (down ? Math.sin(t * 2) * .2 : 0);
+  a.m.group.rotation.x = -.1 - a.pitch * .07;
   a.m.group.position.z = Math.sin(t * 2.2 + (p.slot || 0)) * 2;
-  if (a.m.prop) a.m.prop.rotation.y += dt * 38;
+  a.shadow.visible = !down;
+  a.shadow.position.set(9, -12, -34);
+  a.shadow.rotation.set(0, 0, a.m.group.rotation.z);
+  a.shadow.scale.set(PLANE_SCALE * Math.cos(a.m.tilt.rotation.y), PLANE_SCALE, .002);
+  a.m.update(t, dt, down ? 0 : 1 + .45 * Math.max(0, a.pitch) - .3 * Math.max(0, -a.pitch));
+  // knocked out: a see-through ghost; just hit: blink
   const blink = p.inv > 0 && Math.floor(t * 8) % 2 === 0;
-  const op = down ? .42 + .1 * Math.sin(t * 6) : blink ? .45 : 1;
-  if (a.op !== op) { a.op = op; a.m.mat.transparent = op < 1; a.m.mat.opacity = op; a.m.mat.depthWrite = op >= 1; }
-  a.badge.material.opacity = down ? .6 : 1;
-  a.glows.forEach((g, i) => { g.visible = !down; const k = .8 + .3 * Math.sin(t * 40 + i * 2); g.material.opacity = .9 * k; });
+  a.m.setGhost(down || blink);
+  if (a.m.ghost) a.m.ghost.opacity = down ? .38 + .1 * Math.sin(t * 6) : .5;
+  a.glows.forEach((g, i) => { g.visible = !down; const k = .8 + .3 * Math.sin(t * 40 + i * 2); g.material.opacity = .75 * k; });
+  // nav lights: steady red / green, white tail light; white wingtip strobes double-flash
+  const ph = (t + a.phase) % 1.4, strobe = !down && (ph < .05 || (ph > .14 && ph < .19));
+  a.nav.forEach(g => { g.visible = !down; g.material.opacity = g.userData.c === 'w' ? .7 : .9; });
+  a.strobes.forEach(g => { g.visible = strobe; g.material.opacity = .95; });
   a.form.material.opacity = p.formation && !down ? .32 + .1 * Math.sin(t * 8) : 0;
   const sh = p.shield > 0 && !down;
   a.shield.visible = sh;
@@ -607,9 +634,25 @@ function updatePlayer(a, p, t, dt) {
   a.drones.forEach((d, i) => {
     d.visible = !down && i < (p.drones || 0);
     if (!d.visible) return;
-    const s = i ? 1 : -1; d.position.set(s * 36, -8 - Math.sin(t * 4 + i) * 3, 4); d.rotation.z = Math.sin(t * 3 + i) * .2;
+    const s = i ? 1 : -1; d.position.set(s * 40, -10 - Math.sin(t * 4 + i) * 3, 4); d.rotation.set(-.12, s * .1 * Math.sin(t * 3 + i), Math.sin(t * 2.4 + i) * .12);
+    d.children.forEach((c, k) => { if (k) c.rotation.z = t * 40 + k; });
   });
+  // contrails: thin vapour lines from the wingtips, stronger at speed (and when the whole squad zooms)
+  if (dt > 0) {
+    a.root.updateMatrixWorld(true);
+    const want = down ? 0 : clamp(.16 + (a.spd - 140) / 380, 0, .75) + (curSpeed > 1.5 ? .35 : 0);
+    a.trailK = (a.trailK || 0) + (want - (a.trailK || 0)) * Math.min(1, dt * 4);
+    a.tips.forEach((o, i) => {
+      const L = a.trails[i];
+      for (const q of L) { q.y -= AIR * curSpeed * dt; q.age += dt; }
+      while (L.length && L[0].age > .55) L.shift();
+      o.getWorldPosition(_p3);
+      if (a.trailK > .02) L.push({ x: _p3.x, y: _p3.y, z: _p3.z, age: 0, k: a.trailK });
+      if (L.length > 48) L.shift();
+    });
+  }
 }
+let curSpeed = 1;
 
 function makeEnemyActor(e) {
   const look = e.look || e.def.look, color = e.color || e.def.color;
@@ -698,6 +741,7 @@ function removeActor(key, a) {
   actors.delete(key);
   const root = a.root || a.m.group;
   scene.remove(root);
+  if (a.kind === 'p') { a.m.dispose(); root.userData.own.forEach(x => x.dispose()); return; }
   root.traverse(o => { if (o.material && o.material !== PICK?.coinMat && o.material !== PICK?.gemMat) { if (o.material.map && o.isSprite && o.material.map !== partAtlas()) { /* shared emoji textures stay cached */ } o.material.dispose(); } });
   if (a.root && a.root.userData.own) a.root.userData.own.forEach(x => x.dispose());
 }
@@ -709,39 +753,175 @@ function sync(key, obj, make, update, t, dt) {
   update(a, obj, t, dt);
 }
 
-// ------------------------------------------------------------------ player shots (instanced, using the 2D shot sprites as an atlas)
+// ------------------------------------------------------------------ player shots
+// Every player shot must stand out on ANY background (bright farmland, pastel candy, white clouds, the
+// dark storm and space). Each one has: a dark rim (reads on light backgrounds), a saturated body in the
+// shooter's colour (so each kid can follow their own shots), a white-hot core, a soft additive glow
+// (reads on dark backgrounds) and a short tinted streak behind it. Homing shots are little missiles with
+// a flame, a tinted smoke ribbon and puffs of smoke. Nothing here is fogged or tone mapped.
+// Enemy bullets stay round red/pink "danger" discs with a dark ring, drawn by game.js on top of everything.
+const SHOT_CELLS = 10, SHOT_PX = 96;
 let SHOT = null;
 function shotAtlas() {
   if (SHOT) return SHOT;
-  const cells = 8, px = 96;
-  const c = document.createElement('canvas'); c.width = c.height = cells * px;
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  SHOT = { c, g: c.getContext('2d'), tex, map: new Map(), cells, px };
+  const c = document.createElement('canvas'); c.width = c.height = SHOT_CELLS * SHOT_PX;
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
+  SHOT = { c, g: c.getContext('2d'), tex, map: new Map() };
   return SHOT;
 }
+// a bright, saturated version of a player colour (dark or greyish colours would sink into the scenery)
+function vivid(hex) {
+  const c = new THREE.Color(hex), h = {}; c.getHSL(h, THREE.SRGBColorSpace);
+  c.setHSL(h.h, Math.max(h.s, .9), clamp(h.l, .56, .64), THREE.SRGBColorSpace);
+  return '#' + c.getHexString();
+}
+const RIM = 'rgba(8,10,28,.86)';
+function paintShot(g, kind, col) {
+  const body = vivid(col), core = '#ffffff';
+  const cap = (w, h, dy = 0) => { g.beginPath(); g.roundRect(-w / 2, -h / 2 + dy, w, h, w / 2); g.fill(); };
+  const ell = (w, h, dy = 0) => { g.beginPath(); g.ellipse(0, dy, w / 2, h / 2, 0, 0, TAU); g.fill(); };
+  const taper = (wt, wb, h) => { g.beginPath(); g.moveTo(-wt / 2, -24); g.quadraticCurveTo(0, -25.5, wt / 2, -24); g.lineTo(wb / 2, -24 + h); g.lineTo(-wb / 2, -24 + h); g.closePath(); g.fill(); };
+  switch (kind) {
+    case 'laser':
+      g.fillStyle = RIM; cap(7.6, 46); g.fillStyle = body; cap(5, 43.6); g.fillStyle = core; cap(2.1, 39); break;
+    case 'spread':
+      g.fillStyle = RIM; ell(8, 19); g.fillStyle = body; ell(5.6, 16.4); g.fillStyle = core; ell(2.4, 10.5, -1.2); break;
+    case 'drone':
+      g.fillStyle = RIM; cap(7, 17); g.fillStyle = body; cap(4.7, 14.6); g.fillStyle = core; cap(2, 9, -1); break;
+    case 'missile': {
+      // rim (body + fins), white body, coloured nose and fins, a coloured band
+      const fins = (s) => { g.beginPath(); g.moveTo(0, 2); g.lineTo(5.4 * s, 9.6 * s / Math.abs(s)); g.lineTo(5.4 * s, 11.2); g.lineTo(0, 9); g.closePath(); g.fill(); };
+      g.fillStyle = RIM; cap(7.2, 23); g.save(); g.lineJoin = 'round'; g.lineWidth = 2.6; g.strokeStyle = RIM;
+      for (const s of [-1, 1]) { g.beginPath(); g.moveTo(0, 2.5); g.lineTo(5.6 * s, 9.5); g.lineTo(5.6 * s, 11.4); g.lineTo(0, 9.5); g.closePath(); g.fill(); g.stroke(); }
+      g.restore();
+      g.fillStyle = body; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(0, 3.2); g.lineTo(4.6 * s, 9.6); g.lineTo(4.6 * s, 10.6); g.lineTo(0, 9.2); g.closePath(); g.fill(); }
+      g.fillStyle = '#eef1f6'; cap(4.6, 20.4);
+      g.fillStyle = body; g.beginPath(); g.moveTo(-2.3, -5.4); g.lineTo(2.3, -5.4); g.lineTo(2.3, -7.4); g.quadraticCurveTo(0, -12.6, -2.3, -7.4); g.closePath(); g.fill();
+      g.fillRect(-2.3, 2, 4.6, 1.6);
+      g.fillStyle = 'rgba(255,255,255,.95)'; g.fillRect(-1.6, -4.4, .9, 9);
+      void fins; break;
+    }
+    case 'streak': {   // tapered trail behind a shot: dark edges, colour, white centre line, fading out
+      g.fillStyle = 'rgba(8,10,28,.55)'; taper(7.8, 1.6, 48);
+      g.fillStyle = body; taper(5, .6, 46);
+      g.fillStyle = 'rgba(255,255,255,.9)'; taper(1.8, 0, 30);
+      g.globalCompositeOperation = 'destination-in';
+      const gr = g.createLinearGradient(0, -24, 0, 24); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(.25, 'rgba(0,0,0,.75)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(-24, -24, 48, 48);
+      g.globalCompositeOperation = 'source-over';
+      break;
+    }
+    case 'ribbon': {   // one segment of a missile's smoke ribbon (uniform along its length, soft ends)
+      g.fillStyle = 'rgba(8,10,28,.62)'; g.fillRect(-3.8, -22, 7.6, 44);
+      g.fillStyle = body; g.fillRect(-2.5, -22, 5, 44);
+      g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(-.6, -22, 1.2, 44);
+      g.globalCompositeOperation = 'destination-in';
+      const gr = g.createLinearGradient(0, -24, 0, 24); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(.12, 'rgba(0,0,0,1)'); gr.addColorStop(.88, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(-24, -24, 48, 48);
+      g.globalCompositeOperation = 'source-over';
+      break;
+    }
+    default:   // pea
+      g.fillStyle = RIM; cap(8.4, 22); g.fillStyle = body; cap(5.8, 19.4); g.fillStyle = core; cap(2.6, 13, -1.4);
+  }
+}
 function shotTile(kind, col) {
-  const S = shotAtlas(), key = kind + '|' + (col || '');
+  const S = shotAtlas(), key = kind + '|' + col;
   let i = S.map.get(key);
   if (i != null) return i;
-  i = S.map.size; if (i >= S.cells * S.cells) return 0;
+  i = S.map.size; if (i >= SHOT_CELLS * SHOT_CELLS) return 0;
   S.map.set(key, i);
-  const x = (i % S.cells) * S.px, y = Math.floor(i / S.cells) * S.px;
-  S.g.save(); S.g.beginPath(); S.g.rect(x, y, S.px, S.px); S.g.clip();
-  S.g.translate(x + S.px / 2, y + S.px / 2); S.g.scale(S.px / 48, S.px / 48);
-  SP.drawBullet(S.g, kind, 0, 0, 0, 0, 0, col);
+  const x = (i % SHOT_CELLS) * SHOT_PX, y = Math.floor(i / SHOT_CELLS) * SHOT_PX;
+  S.g.save(); S.g.beginPath(); S.g.rect(x, y, SHOT_PX, SHOT_PX); S.g.clip(); S.g.clearRect(x, y, SHOT_PX, SHOT_PX);
+  S.g.translate(x + SHOT_PX / 2, y + SHOT_PX / 2); S.g.scale(SHOT_PX / 48, SHOT_PX / 48);
+  paintShot(S.g, kind, col);
   S.g.restore();
   S.tex.needsUpdate = true;
   return i;
 }
 const WHITE = new THREE.Color(1, 1, 1);
+const SHOT_KIND = { pea: 'pea', spread: 'spread', laser: 'laser', drone: 'drone', homing: 'missile' };
+const missileTrails = new Map();   // bullet id → { pts: [{x, y}], col, seen, dead }
+let smokeT = 0;
+/** draw the player shots, missile trails and contrails for this frame */
+function drawShots(G, dt) {
+  const F = FX3, SQ = F.shots, GL = F.glow;
+  SQ.begin(); GL.begin();
+  // contrails (under everything else here)
+  const tileSpark = TILE.spark, vapour = colorOf('#ffffff');
+  for (const a of actors.values()) {
+    if (a.kind !== 'p') continue;
+    for (const L of a.trails) {
+      for (let i = 1; i < L.length; i++) {
+        const p0 = L[i - 1], p1 = L[i], dx = p1.x - p0.x, dy = p1.y - p0.y, len = Math.hypot(dx, dy);
+        if (len < .01) continue;
+        const k = 1 - p1.age / .55, w = 2.4 + p1.age * 7;
+        GL.push((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, p1.z - 2, w / .14, Math.atan2(dy, dx) - Math.PI / 2, tileSpark, vapour, .5 * k * k * p1.k, (len * 1.5) / (w / .14) * 1.06);
+      }
+    }
+  }
+  GL.end();   // contrails use the soft (normal) layer below; glows are drawn by F.glowAdd
+  const GA = F.glowAdd; GA.begin();
+  smokeT += dt;
+  const puff = smokeT > .05; if (puff) smokeT = 0;
+  const frame = frameNo;
+  // 1) streaks and missile ribbons
+  for (const b of G.bullets) {
+    if (b.team !== 0 || b.dead) continue;
+    const col = b.col && b.col[0] === '#' && b.col.length === 7 ? b.col : '#ffd23f';
+    const X = wx(b.x), Y = wy(b.y), vx = b.vx, vy = -b.vy, sp = Math.hypot(vx, vy) || 1, ux = vx / sp, uy = vy / sp;
+    const rot = Math.atan2(uy, ux) - Math.PI / 2;
+    if (b.kind === 'homing') {
+      let T = missileTrails.get(b.id);
+      if (!T) { T = { pts: [], col }; missileTrails.set(b.id, T); }
+      T.seen = frame; T.dead = 0;
+      const tx = X - ux * 9, ty = Y - uy * 9, last = T.pts[T.pts.length - 1];
+      if (!last || Math.hypot(tx - last.x, ty - last.y) > 3) { T.pts.push({ x: tx, y: ty }); if (T.pts.length > 20) T.pts.shift(); }
+      if (puff && dt > 0) F.soft.add({ x: tx, y: ty, z: 6, vx: (Math.random() - .5) * 14, vy: -50 - Math.random() * 30, life: .55, max: .55, size: 2.6 + Math.random() * 1.6, c: colorOf('#c9ced9'), kind: 'smoke', tile: TILE.puff, drag: 1.5, a: .55 });
+      GA.push(tx, ty, 9, 16, 0, TILE.glow, colorOf('#ffb35c'), .9);
+      GA.push(X, Y, 8, 30, 0, TILE.glow, colorOf(col), .3);
+    } else {
+      const len = clamp(sp * .045, 14, b.kind === 'laser' ? 30 : 40);
+      SQ.push(X - ux * (len / 2 + 5), Y - uy * (len / 2 + 5), 7, 48, rot, shotTile('streak', col), WHITE, .95, len / 48);
+      GA.push(X, Y, 8, b.kind === 'laser' ? 34 : 26, 0, TILE.glow, colorOf(col), b.kind === 'laser' ? .22 : .3);
+    }
+  }
+  // missile smoke ribbons (they linger and drift back for a moment after the missile is gone)
+  for (const [id, T] of missileTrails) {
+    if (T.seen !== frame) { T.dead += dt; if (T.dead > .35) { missileTrails.delete(id); continue; } }
+    const pts = T.pts, n = pts.length;
+    for (const q of pts) q.y -= 90 * curSpeed * dt;
+    const fade = 1 - T.dead / .35, tile = shotTile('ribbon', T.col);
+    for (let i = 1; i < n; i++) {
+      const p0 = pts[i - 1], p1 = pts[i], dx = p1.x - p0.x, dy = p1.y - p0.y, len = Math.hypot(dx, dy);
+      if (len < .01) continue;
+      const k = i / n, w = 34 + (1 - k) * 22;
+      SQ.push((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, 6.5, w, Math.atan2(dy, dx) - Math.PI / 2, tile, WHITE, .9 * k * fade, (len + 2.5) / (w * .92));
+    }
+  }
+  // 2) the shots themselves, on top
+  for (const b of G.bullets) {
+    if (b.team !== 0 || b.dead) continue;
+    const col = b.col && b.col[0] === '#' && b.col.length === 7 ? b.col : '#ffd23f';
+    const ang = Math.atan2(-b.vy, b.vx) - Math.PI / 2;
+    const k = SHOT_KIND[b.kind] || 'pea';
+    SQ.push(wx(b.x), wy(b.y), 8, k === 'laser' ? 52 : 48, isFinite(ang) ? ang : 0, shotTile(k, col), WHITE, 1, k === 'laser' ? 1.2 : 1);
+  }
+  SQ.end(); GA.end();
+}
 
 // =====================================================================================================
 //  PUBLIC: effects
 // =====================================================================================================
 function ensureFx() {
   if (FX3) return FX3;
-  FX3 = { soft: new Particles(1400, false), add: new Particles(900, true), debris: new Debris(260), shots: new Quads(700, shotAtlas().tex, [8, 8], { order: 4 }) };
-  scene.add(FX3.soft.quads.mesh, FX3.add.quads.mesh, FX3.debris.mesh, FX3.shots.mesh);
+  FX3 = {
+    soft: new Particles(1400, false), add: new Particles(900, true), debris: new Debris(260),
+    glow: new Quads(600, partAtlas(), [4, 2], { order: 3 }),                       // contrails
+    glowAdd: new Quads(1200, partAtlas(), [4, 2], { additive: true, order: 4 }),   // shot glows, missile flames
+    shots: new Quads(2600, shotAtlas().tex, [SHOT_CELLS, SHOT_CELLS], { order: 5 }),
+  };
+  scene.add(FX3.soft.quads.mesh, FX3.add.quads.mesh, FX3.debris.mesh, FX3.glow.mesh, FX3.glowAdd.mesh, FX3.shots.mesh);
   return FX3;
 }
 /** a particle from game.js (game units: x, y, vx, vy, size, color, kind, life) */
@@ -786,9 +966,15 @@ function render(G, ctx) {
   if (!renderer || !assets) return false;
   if (W !== innerWidth || H !== innerHeight) resize();
   const stageKey = G.stage.id + '|' + G.idx;
-  if (curStage !== stageKey || !world) { curStage = stageKey; clearActors(); buildWorld(G.stage, (G.cfg && G.cfg.seed) || G.idx + 1); if (FX3) { FX3.soft.clear(); FX3.add.clear(); FX3.debris.clear(); } }
+  if (curStage !== stageKey || !world) {
+    curStage = stageKey; clearActors(); buildWorld(G.stage, (G.cfg && G.cfg.seed) || G.idx + 1);
+    if (FX3) { FX3.soft.clear(); FX3.add.clear(); FX3.debris.clear(); }
+    missileTrails.clear();
+    prewarm();
+  }
   frameNo++;
   const t = ctx.t, dt = ctx.paused ? 0 : ctx.dt;
+  curSpeed = ctx.speed || 1;
   renderer.info.reset();
   previews(t);
   // camera: straight down at the field; the visible height (in game units) matches the 2D overlay
@@ -811,14 +997,7 @@ function render(G, ctx) {
   // effects
   const F = ensureFx();
   F.soft.update(dt); F.add.update(dt); F.debris.update(dt);
-  F.shots.begin();
-  for (const b of G.bullets) {
-    if (b.team !== 0) continue;
-    const col = b.col && b.col[0] === '#' && b.col.length === 7 ? b.col : null;
-    const ang = Math.atan2(b.vy, b.vx) + Math.PI / 2;
-    F.shots.push(wx(b.x), wy(b.y), 8, 48, isFinite(ang) ? -ang : 0, shotTile(b.kind, col), WHITE, 1);
-  }
-  F.shots.end();
+  drawShots(G, dt);
   renderer.setViewport(0, 0, W, H); renderer.setScissorTest(false);
   renderer.render(scene, camera);
   perf.calls = renderer.info.render.calls; perf.tris = renderer.info.render.triangles;
@@ -827,6 +1006,36 @@ function render(G, ctx) {
   return true;
 }
 function clearActors() { for (const [key, a] of actors) removeActor(key, a); }
+
+// Compile every shader the game can need before play starts (both graphics levels, hidden cloud decks,
+// knocked-out ghosts, shields, drones, pickups, bosses, every effect layer), so nothing compiles mid-round.
+function prewarm() {
+  const t0 = performance.now();
+  ensureFx();
+  const hidden = [];
+  scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+  const warm = new THREE.Group(); scene.add(warm);
+  const tmp = [];
+  const fakeP = { plane: 'sparrow', color: '#ff5d73', skin: 'plain', x: 300, y: 600 };
+  const pa = makePlayerActor(fakeP); tmp.push(['p', pa]);
+  pa.m.setGhost(true); pa.m.setGhost(false);
+  const ghostTwin = makePlayerActor({ ...fakeP, plane: 'zippy' }); ghostTwin.m.setGhost(true); tmp.push(['p', ghostTwin]);
+  pa.root.traverse(o => { o.visible = true; });
+  warm.add(PL.warmObjects());
+  for (const kind of ['coin', 'gem', 'power']) tmp.push(['k', makePickupActor({ kind, x: 300, y: 300 })]);
+  tmp.push(['e', makeEnemyActor({ id: 1, look: 'cloud', color: '#ffffff', def: { look: 'cloud', color: '#ffffff' } })]);
+  tmp.push(['e', makeEnemyActor({ id: 2, look: 'emoji', emoji: '👾', def: { look: 'emoji' } })]);
+  const bm = A.makeBoss('bossZap', '#ffd23f'); warm.add(bm.group);
+  const bm2 = A.makeBoss('bossMech', '#7c879b'); warm.add(bm2.group);
+  try { renderer.compile(scene, camera); } catch (e) { console.warn('Sky Squad: prewarm', e); }
+  hidden.forEach(o => { o.visible = false; });
+  tmp.forEach(([k, a], i) => removeActor('warm' + i, a));
+  scene.remove(warm);
+  warm.traverse(o => { if (o.userData.dispose) o.userData.dispose(); });
+  [bm, bm2].forEach(b => b.group.traverse(o => { if (o.material && o.material !== b.mat) o.material.dispose(); }));
+  bm.mat.dispose(); bm2.mat.dispose();
+  perf.warm = Math.round(performance.now() - t0);
+}
 /** called when leaving the game screen */
 function reset() { clearActors(); if (FX3) { FX3.soft.clear(); FX3.add.clear(); FX3.debris.clear(); } }
 
@@ -838,22 +1047,27 @@ const live = new Set();
 function pvScene() {
   if (PV) return PV;
   const sc = new THREE.Scene();
-  sc.add(new THREE.HemisphereLight(0xffffff, 0x6a7090, 1.7));
-  const d = new THREE.DirectionalLight(0xffffff, 2.4); d.position.set(-1, 1.6, 2); sc.add(d);
+  sc.add(new THREE.HemisphereLight(0xdfe9ff, 0x4a5068, 1.3));
+  const d = new THREE.DirectionalLight(0xfff4e6, 3.2); d.position.set(-1, 1.6, 2); sc.add(d);
+  const rim = new THREE.DirectionalLight(0x9fc4ff, 1.4); rim.position.set(1.5, -1, .6); sc.add(rim);
   const cam = new THREE.PerspectiveCamera(30, 1, 1, 6000);
   PV = { sc, cam, cache: new Map() };
   return PV;
 }
 function pvPlane(spec) {
   const key = 'p|' + spec.shape + spec.color + spec.skin;
-  return pvObj(key, () => { const m = A.makePlane(spec.shape, spec.color, spec.skin); return { root: m.group, m }; });
+  return pvObj(key, () => { const m = PL.makeAircraft(spec.shape, spec.color, spec.skin, { ghost: false }); return { root: m.group, m }; });
 }
 function pvObj(key, make) {
   const P = pvScene();
   let o = P.cache.get(key);
   if (!o) {
     o = make(); P.cache.set(key, o);
-    if (P.cache.size > 40) { const k0 = P.cache.keys().next().value; const old = P.cache.get(k0); old.root.traverse(x => { if (x.material) x.material.dispose(); }); P.cache.delete(k0); }
+    if (P.cache.size > 40) {
+      const k0 = P.cache.keys().next().value, old = P.cache.get(k0);
+      if (old.m && old.m.dispose && old.m.setGhost) old.m.dispose(); else old.root.traverse(x => { if (x.material) x.material.dispose(); });
+      P.cache.delete(k0);
+    }
   }
   return o;
 }
@@ -879,9 +1093,10 @@ function drawPreview(target, spec, t) {
   const o = pvPlane(spec), m = o.m;
   const spin = spec.spin ? t * .8 : 0;
   m.group.rotation.set(-.62, 0, -.55 + spin);
-  m.tilt.rotation.y = spec.spin ? Math.sin(t * 1.3) * .35 : .25;
+  m.tilt.rotation.y = spec.spin ? Math.sin(t * 1.3) * .3 : .22;
+  m.update(t, 0, .8);
   if (m.prop) m.prop.rotation.y = t * 30;
-  snap(target, m.group, 175);
+  snap(target, m.group, 172);
 }
 function canvasFor(px) {
   const c = document.createElement('canvas');
@@ -947,10 +1162,11 @@ window.Sky3D = {
   isReady: () => !!assets,
   render, reset, part, explode,
   planeImage, livePlane, enemyImage, bossImage,
-  quality: () => ({ pref: qPref, level: qLevel, fps: Math.round(perf.fps), calls: perf.calls, tris: perf.tris, drops: perf.drops }),
+  quality: () => ({ pref: qPref, level: qLevel, fps: Math.round(perf.fps), calls: perf.calls, tris: perf.tris, warm: perf.warm }),
   setQuality,
-  stats: () => ({ pref: qPref, level: qLevel, fps: Math.round(perf.fps), calls: perf.calls, tris: perf.tris, actors: actors.size, particles: FX3 ? FX3.soft.list.length + FX3.add.list.length : 0, debris: FX3 ? FX3.debris.list.length : 0, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures }),
+  stats: () => ({ pref: qPref, level: qLevel, fps: Math.round(perf.fps), calls: perf.calls, tris: perf.tris, warm: perf.warm, actors: actors.size, particles: FX3 ? FX3.soft.list.length + FX3.add.list.length : 0, debris: FX3 ? FX3.debris.list.length : 0, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures }),
   WORLDS,
+  _dbg: { THREE, PL, pv: () => pvScene(), get renderer() { return renderer; }, get scene() { return scene; } },
 };
 window.Sky3D.init();
 window.dispatchEvent(new Event('sky3d'));

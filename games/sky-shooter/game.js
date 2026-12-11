@@ -1822,7 +1822,7 @@
         g.fillStyle = '#fff'; g.strokeStyle = p.color; g.lineWidth = 2;
         g.beginPath(); g.arc(0, 0, Math.max(3, p.hitR * .7), 0, TAU); g.fill(); g.stroke();
         g.restore();
-        nameTag(p);
+        nameTag(p, true);
         continue;
       }
       if (blink) g.globalAlpha = .4;
@@ -1854,9 +1854,9 @@
       nameTag(p);
     }
   }
-  function nameTag(p) {
+  function nameTag(p, withAvatar) {
     g.font = '600 12px Rubik, Fredoka, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    const label = p.robot && p.human ? `🤖 ${p.name}` : p.name;
+    const label = (p.robot && p.human ? '🤖 ' : withAvatar && p.avatar ? p.avatar + ' ' : '') + p.name;
     const w = g.measureText(label).width + 14;
     g.fillStyle = p.color; g.globalAlpha = .9;
     g.beginPath(); g.roundRect ? g.roundRect(p.x - w / 2, p.y + 34, w, 17, 8) : g.rect(p.x - w / 2, p.y + 34, w, 17); g.fill();
@@ -2342,6 +2342,37 @@
     if (setup) setup.onclick = leave;
   }
 
+  // =================================================================== GRAPHICS: High or Medium
+  // Switching only changes cheap settings in world3d.js (and every shader is compiled before play), but
+  // the player still sees a clear "Applying graphics…" note that is painted before the work starts and
+  // stays until a frame with the new settings has been drawn. The picker is on the setup screen and in
+  // the pause menu (the game is paused there). It only changes how this computer draws: online friends
+  // are not affected.
+  const GFX_LEVELS = ['high', 'medium'], gfxLabel = v => v === 'high' ? 'High' : 'Medium';
+  let gfxBusy = false, gfxNext = null;
+  const twoFrames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  async function applyGraphics(v) {
+    if (gfxBusy) { gfxNext = v; return; }
+    if (!window.Sky3D || Sky3D.quality().level === v) return;
+    gfxBusy = true; FX.play('click');
+    const el = $('gfxBusy'); el.hidden = false; requestAnimationFrame(() => el.classList.add('on'));
+    await twoFrames();
+    const t0 = performance.now();
+    const call = Sky3D.setQuality(v);
+    await twoFrames();
+    const took = performance.now() - t0;
+    window.__sky.lastGfxSwitch = { call: Math.round(call), total: Math.round(took) };
+    setTimeout(() => {
+      el.classList.remove('on');
+      setTimeout(() => {
+        el.hidden = true; gfxBusy = false;
+        if (gfxNext && gfxNext !== Sky3D.quality().level) applyGraphics(gfxNext);
+        gfxNext = null;
+      }, 220);
+    }, Math.max(0, 380 - took));
+    document.querySelectorAll('#qualityPicker, #pauseQuality').forEach(box => box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.textContent.trim() === gfxLabel(v)))));
+  }
+
   // =================================================================== SETUP SCREEN
   let lobbyMode = 'local';
   // a plane picture: 3D when the 3D view is available, else the flat sprite
@@ -2464,7 +2495,7 @@
       ['buzz', 'bee', 'puff', 'blob', 'bolt', 'rocket', 'gumdrop', 'turret', 'beep', 'blimp'].forEach(id => { const e = D.enemies[id]; parade.appendChild(window.Sky3D && Sky3D.ok && Sky3D.enemyImage ? Sky3D.enemyImage(e.look, e.color, 54, e.emoji) : SP.enemyThumb(e.look, e.color, 46, e.emoji)); });
     };
     fillParade();
-    const qualityPicker = id => window.Sky3D && Sky3D.ok && UIKit.seg($(id), ['auto', 'high', 'medium', 'low'], Sky3D.quality().pref, v => { Sky3D.setQuality(v); FX.play('click'); }, v => v[0].toUpperCase() + v.slice(1));
+    const qualityPicker = id => window.Sky3D && Sky3D.ok && UIKit.seg($(id), GFX_LEVELS, Sky3D.quality().level, applyGraphics, gfxLabel);
     // the 3D module loads after this script: redraw the pictures in 3D once it is there
     const on3D = () => {
       if (!window.Sky3D || !Sky3D.ok) { $('noGL').hidden = false; $('qualityPicker').closest('.opt').hidden = true; $('pauseQuality').closest('.ov-opt').hidden = true; return; }

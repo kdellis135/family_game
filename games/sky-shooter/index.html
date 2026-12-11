@@ -54,7 +54,7 @@
         <div class="opt-row">
           <div class="opt opt-grow"><span class="opt-lbl">How tricky?</span><div id="diffPicker" class="diff-grid"></div></div>
           <div class="opt"><span class="opt-lbl">Robot wingmate</span><div id="buddyPicker"></div><p class="hint small">A friendly robot plane flies with you (great for 1–2 players).</p></div>
-          <div class="opt"><span class="opt-lbl">Graphics</span><div id="qualityPicker"></div><p class="hint small">Auto picks the best look your computer can keep smooth.</p></div>
+          <div class="opt"><span class="opt-lbl">Graphics</span><div id="qualityPicker"></div><p class="hint small">High is the full show. Medium is smoother on older laptops.</p></div>
         </div>
       </section>
 
@@ -128,6 +128,8 @@
       </div>
     </div>
   </section>
+
+  <div id="gfxBusy" class="gfx-busy" role="status" aria-live="polite" hidden><span class="gb-spin" aria-hidden="true"></span><span><b>Applying graphics…</b><small>just a moment</small></span></div>
 
   <script src="../../shared/vendor/gsap/gsap.min.js"></script>
   <script src="../../shared/ui-kit.js"></script>

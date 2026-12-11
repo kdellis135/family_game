@@ -10,7 +10,8 @@ All models are by Kenney (www.kenney.nl), CC0 1.0 Universal (public domain), see
   actors.glb  Watercraft Pack 2.0 (tug boat, large ship: Tug Bot, Big Barge and Admiral Clank's hull),
               Space Kit 1.0 (meteors: Space Rock)
 
-The planes, the other enemies, the bosses and the pickups are built from simple shapes in code
+The pilots' planes and helper drones are built in code too (planes3d.js: shaped bodies, airfoil
+wings, glass canopies and a paint shader), as are the enemies, the bosses and the pickups
 (actors3d.js), so they cost no download at all.
 
 The original models were "baked" for the web: every model was merged into one mesh, its colour texture was
