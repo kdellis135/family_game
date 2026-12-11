@@ -333,8 +333,10 @@ function addPlaced(P, o, X, Z, A, ex, se) {
 }
 
 // ------------------------------------------------------------------ one chunk
-export function buildChunk(A, T, cx, cy, detail) {
-  const P = new Parts(), ex = { glows: [], lights: [], sprites: [], bubbles: [] };
+// Everything is built once. Extra scenery that only High graphics shows (more grass tufts, bushes outside the map)
+// goes into a separate "detail" geometry, so switching graphics just hides or shows it (no rebuild).
+export function buildChunk(A, T, cx, cy) {
+  const P = new Parts(), PD = new Parts(), ex = { glows: [], lights: [], sprites: [], bubbles: [] };
   const se = E.S.season, sn = PF.SEASONS[se].snow;
   const x0 = cx * CH, y0 = cy * CH, x1 = Math.min(T.W, x0 + CH), y1 = Math.min(T.H, y0 + CH);
   const tg = terrainGeo(T, x0, y0, x1, y1); if (tg) P.raw(tg);
@@ -356,7 +358,7 @@ export function buildChunk(A, T, cx, cy, detail) {
       const s = ((outside ? 1 : .86) + h2(X, Z, 4) * .25) * .85;
       const ox = outside ? (h2(X, Z, 5) - .5) * .5 : 0, oz = outside ? (h2(X, Z, 6) - .5) * .5 : 0;
       P.add(name, X + .5 + ox, 0, Z + .5 + oz, h2(X, Z, 7) * 6.28, s, { leaf, sway: .3 });
-      if (outside && v < .3 && detail > .5) P.add(pickV(['bush', 'bush2', 'bush3'], X, Z, 3), X + .2, 0, Z + .8, v * 9, .9, { leaf: leafCol(se), sway: .4 });
+      if (outside && v < .3) PD.add(pickV(['bush', 'bush2', 'bush3'], X, Z, 3), X + .2, 0, Z + .8, v * 9, .9, { leaf: leafCol(se), sway: .4 });
     } else if (ch === 't') {
       P.add(pickV(['bush', 'bush2', 'bush3'], X, Z), X + .5, 0, Z + .5, v * 6.28, 1.15, { leaf: sn ? C('#dfe9ef') : leafCol(se), sway: .4 });
       if (PF.SEASONS[se].blossom && !sn) for (let q = 0; q < 4; q++) P.prim('_sph', X + .25 + h2(X, Z, q) * .5, .45 + h2(X, Z, q + 5) * .25, Z + .25 + h2(X, Z, q + 9) * .5, .09, .09, .09, PF.SEASONS[se].blossom);
@@ -368,29 +370,29 @@ export function buildChunk(A, T, cx, cy, detail) {
       }
     } else if (ch === 'F') {
       P.add('fence', X + .5, 0, Z + .9, 0, 1);
-    } else if (k === K.CLIFF && detail > .3 && v < .18) {
+    } else if (k === K.CLIFF && v < .18) {
       P.add(pickV(['rock-small', 'rock-small2'], X, Z), X + .5, HGT[K.CLIFF], Z + .5, v * 20, .5, rockOpt(se));
-    } else if (k === K.WALL && detail > .3 && v < .3 && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => T.kind[(gy + dy) * T.W + gx + dx] === K.FLOOR)) {
+    } else if (k === K.WALL && v < .3 && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => T.kind[(gy + dy) * T.W + gx + dx] === K.FLOOR)) {
       // rocky lumps along the cave walls
       const n = v < .15 ? 'rock-big' : 'rock-big2';
       P.add(n, X + .5, HGT[K.WALL] - .25, Z + .5, v * 40, fitScale(n, .9 + h2(X, Z, 3) * .4), rockOpt(se, T.th));
     } else if (k === K.WALL && v < .08) {
       const th = T.th;
       for (let q = 0; q < 3; q++) P.prim('_oct', X + .3 + q * .2, HGT[K.WALL], Z + .4 + h2(X, Z, q) * .3, .14, .3 + q * .05, .14, q % 2 ? th.slime : '#e0b3ff', { yaw: q });
-    } else if (k === K.FLOOR && !c && detail > .3 && v < .06) {
+    } else if (k === K.FLOOR && !c && v < .06) {
       P.add(pickV(['stone-small', 'stone-small2'], X, Z), X + .5, 0, Z + .5, v * 30, .45, { mul: mixC(T.th.wall, '#ffffff', .4) });
     }
     // grass tufts and flowers
     if ((k === K.GRASS || k === K.WOODS) && !bld && !(c && (c.s || c.o || c.p)) && ch !== 'Y' && ch !== 't' && ch !== '*') {
       const fl = ch === ',';
-      if (!sn && (fl || v > 1 - .1 * detail)) {
+      if (!sn && (fl || v > .9)) {
         const n = pickV(['grass', 'grass3'], X, Z, 1);
-        P.add(n, X + .25 + h2(X, Z, 12) * .5, 0, Z + .25 + h2(X, Z, 13) * .5, v * 30, .42 + (v - .9) * 2.5, { leaf: leafCol(se, '#c9b25a'), sway: 1 });
+        (fl || v > .935 ? P : PD).add(n, X + .25 + h2(X, Z, 12) * .5, 0, Z + .25 + h2(X, Z, 13) * .5, v * 30, .42 + (v - .9) * 2.5, { leaf: leafCol(se, '#c9b25a'), sway: 1 });
       }
       if (fl && !sn) for (let q = 0; q < 2; q++) P.add(pickV(['flower-red', 'flower-yellow', 'flower-purple', 'flower-red2', 'flower-yellow2'], X, Z, q + 3), X + .2 + h2(X, Z, q + 14) * .6, 0, Z + .2 + h2(X, Z, q + 16) * .6, q * 2 + v, .75, { sway: 1 });
       if (fl && sn) P.prim('_sph', X + .5, 0, Z + .5, .3, .1, .3, '#ffffff');
     }
-    if (k === K.ROAD && detail > .3) {     // cobbles
+    if (k === K.ROAD) {     // cobbles
       for (let q = 0; q < 4; q++) {
         const ox = (q % 2) * .5 + ((Z % 2) ? .25 : 0), oz = (q >> 1) * .5, w2 = .46;
         const x0c = X + ox + .02, z0c = Z + oz + .02, x1c = Math.min(X + 1, x0c + w2) - .02;
@@ -399,7 +401,7 @@ export function buildChunk(A, T, cx, cy, detail) {
       }
       if ((Z % 2)) P.box(X + .02, 0, Z + .02, X + .25, .04, Z + .48, mixC(sn ? '#f2efea' : '#e2d9c8', '#cbc1ae', v));
     }
-    if (k === K.SAND && !c && v < .04 && detail > .3) P.add('stone-small', X + .5, 0, Z + .5, v * 50, .3, { mul: C('#fff1e6') });
+    if (k === K.SAND && !c && v < .04) P.add('stone-small', X + .5, 0, Z + .5, v * 50, .3, { mul: C('#fff1e6') });
     if (k === K.WATER && !A.mine && A.id !== 'beach' && A.id !== 'island' && v < .05 && inside && ch === '~') P.add(v < .025 ? 'lily' : 'lily2', X + .5, -.13, Z + .5, v * 80, 1);
     // bridges and docks
     if (ch === 'b' || ch === 'f' || ch === '%') {
@@ -428,8 +430,7 @@ export function buildChunk(A, T, cx, cy, detail) {
     if (c.c) addCrop(P, c.c, X, Z, ex, se);
     if (c.o) addObj(P, c.o, X, Z, A, ex, se, sn);
   }
-  const g = mergeParts(P);
-  return { g, ex };
+  return { g: mergeParts(P), gd: mergeParts(PD), ex };
 }
 
 // a signature of everything drawn in a chunk, to know when to rebuild it

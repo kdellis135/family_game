@@ -104,25 +104,52 @@
     if (PF.W3 && PF.W3.whenReady) PF.W3.whenReady.then(heroCrops); else window.addEventListener('pf-w3-ready', heroCrops, { once: true });
     if (window.UIKit) UIKit.stagger(document.querySelectorAll('#setup .pf-step, #setup .how'), { y: 26, each: .08, delay: .1 });
   }
-  // Graphics: Auto / High / Medium / Low (the 3D world, saved on this computer)
+  // Graphics: High / Medium (the 3D world, saved on this computer). Switching never rebuilds the world;
+  // a small "Applying graphics…" pill shows while it happens, and the game keeps running underneath.
+  const QKEY = 'puddlewickFarm.quality.v1';
+  const curQuality = () => { const W3 = PF.W3; if (W3 && W3.quality) return W3.quality().level; const v = localStorage.getItem(QKEY); return v === 'low' || v === 'medium' ? 'medium' : 'high'; };
   function qualityPickers() {
-    const W3 = PF.W3, cur = W3 && W3.quality ? W3.quality().pref : (localStorage.getItem('puddlewickFarm.quality.v1') || 'auto');
-    const vals = [['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']];
+    const W3 = PF.W3, cur = gfx.want || curQuality();
     ['qualityPick', 'pauseQuality'].forEach(id => {
       const el = $(id); if (!el) return;
-      el.className = 'uk-seg';
-      el.innerHTML = vals.map(([v, l]) => `<button aria-pressed="${v === cur}" data-q="${v}">${l}</button>`).join('');
       if (!el.dataset.bound) {
-        el.dataset.bound = 1;
-        el.addEventListener('click', e => {
-          const b = e.target.closest('[data-q]'); if (!b) return;
-          if (PF.W3 && PF.W3.setQuality) PF.W3.setQuality(b.dataset.q); else try { localStorage.setItem('puddlewickFarm.quality.v1', b.dataset.q); } catch (err) { /* ignore */ }
-          FX.play('click'); qualityPickers();
-        });
+        el.dataset.bound = 1; el.className = 'uk-seg';
+        el.innerHTML = [['high', 'High'], ['medium', 'Medium']].map(([v, l]) => `<button type="button" aria-pressed="false" data-q="${v}">${l}</button>`).join('');
+        el.addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (b) applyGraphics(b.dataset.q); });
       }
+      // only touch the buttons when something changed (re-drawing them under the mouse ate clicks)
+      el.querySelectorAll('[data-q]').forEach(b => { const on = String(b.dataset.q === cur); if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on); });
     });
     const note = $('qualityNote');
-    if (note && W3 && W3.quality) { const q = W3.quality(); note.textContent = W3.active && W3.active() ? `Now: ${q.level} · ${q.fps} fps` : '3D is off (no WebGL): showing the classic farm'; }
+    if (note) {
+      const txt = !(W3 && W3.quality) ? '' : W3.active && W3.active() ? (cur === 'high' ? 'Sharpest picture, soft shadows, extra grass' : 'Lighter on older laptops: fewer pixels, simpler shadows') : '3D is off (no WebGL): showing the classic farm';
+      if (note.textContent !== txt) note.textContent = txt;
+    }
+  }
+  const gfx = { busy: false, want: null };
+  const twoFrames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  async function applyGraphics(v) {
+    FX.play('click');
+    gfx.want = v; qualityPickers();
+    if (gfx.busy) return;                      // the running switch picks up the latest choice when it ends
+    const W3 = PF.W3;
+    if (!W3 || !W3.setQuality || !W3.active || !W3.active()) {      // setup screen / no 3D: just remember it
+      if (W3 && W3.setQuality) W3.setQuality(v); else try { localStorage.setItem(QKEY, v); } catch (err) { /* ignore */ }
+      gfx.want = null; qualityPickers(); return;
+    }
+    if (curQuality() === v) { gfx.want = null; qualityPickers(); return; }
+    gfx.busy = true;
+    const el = $('gfxBusy');
+    el.hidden = false; requestAnimationFrame(() => el.classList.add('on'));
+    await twoFrames();                          // the pill is on screen before any work starts
+    const t0 = performance.now();
+    while (curQuality() !== gfx.want) await W3.setQuality(gfx.want);
+    const took = performance.now() - t0;
+    PF.lastGfxSwitch = Math.round(took);
+    setTimeout(() => {
+      el.classList.remove('on');
+      setTimeout(() => { el.hidden = true; gfx.busy = false; if (gfx.want && gfx.want !== curQuality()) applyGraphics(gfx.want); else { gfx.want = null; qualityPickers(); } }, 220);
+    }, Math.max(0, 420 - took));
   }
 
   // ================================================================== START
@@ -334,6 +361,13 @@
   window.addEventListener('keydown', e => {
     if (!running) return;
     if (/input|textarea|select/i.test(e.target.tagName)) return;
+    // HUD panel keys (T tasks, N minimap, G tip): free in every player's key layout
+    const panel = UI.HUD_KEYS[e.code];
+    if (panel && E.S && locals.length && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      if (!e.repeat && UI.hudKey(locals, panel)) FX.play('click');
+      return;
+    }
     if (GAME_KEYS.has(e.code)) {
       e.preventDefault();
       // a button clicked earlier keeps keyboard focus: don't let Space / Enter press it again
@@ -534,7 +568,7 @@
     // hold USE to keep swinging (not for fishing)
     if (k.useHeld && !doUse && !E.isWater(A, tx, ty)) { lp.useHold += dt; if (lp.useHold > .42) { lp.useHold = 0; doUse = true; } }
     else if (!k.useHeld) lp.useHold = 0;
-    if (doUse) { lp.useHold = 0; act(lp, { a: 'use', tx, ty, slot: lp.sel, dir: f.dir }); if (lp.use && lp.use.ok) coachUsed(); }
+    if (doUse) { lp.useHold = 0; act(lp, { a: 'use', tx, ty, slot: lp.sel, dir: f.dir }); if (lp.use && lp.use.ok) { coachUsed(); lp.didUse = (lp.didUse || 0) + 1; } }
     else if (doTalk) act(lp, { a: 'talk', tx, ty, slot: lp.sel, dir: f.dir });
   }
 
@@ -652,7 +686,7 @@
     const L0 = PF.CONTROLS[lp.layouts[0]].show;
     vp.keys = { use: L0.use, talk: L0.talk, slot1: lp.mouse ? '1' : L0.cycle };
     vp.mmOpts = { split: locals.length > 1, mapKey: lp.mouse ? 'M' : L0.map };
-    vp.splitTop = locals.length > 1 ? 96 : 50;
+    vp.splitTop = Math.max((lp.topPad || 8) > 8 ? 96 : 50, lp.labelTop || 0);
     vp.bottomPad = lp.bottomPad || 170;
     vp.labelPad = lp.labelPad || vp.bottomPad;
     vp.moving = !!f.moving;

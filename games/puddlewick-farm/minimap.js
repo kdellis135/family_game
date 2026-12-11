@@ -201,7 +201,7 @@
     const bw = clamp(vp.w * .2, 120, 230), bh = clamp(vp.h * .27, 90, 175);
     const s = Math.min(bw / A.w, bh / A.h);
     const w = Math.round(A.w * s), h = Math.round(A.h * s);
-    return { x: vp.x + 10, y: vp.y + (split ? 96 : 54), w, h, s };
+    return { x: vp.x + 10, y: vp.y + (vp.mmTop != null ? vp.mmTop + 5 : (split ? 96 : 54)), w, h, s };   // just under the player's chip row
   };
   function drawPlayers(g, A, ox, oy, s, meId, big) {
     const S = E.S, t = performance.now() / 1000;
@@ -235,7 +235,18 @@
   function emoji(g, e, x, y, size) { g.font = `${Math.round(size)}px ${SP.EMOJI_FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e, x, y + size * .06); }
 
   // draws the corner minimap. Returns the rectangle (for mouse clicks).
+  // the minimap folds into / grows out of its chip (vp.mmA: 0 folded .. 1 open)
   MM.drawMini = function (g, vp, f, A, now, opts) {
+    const a = vp.mmA == null ? 1 : vp.mmA;
+    if (a >= .999) return drawMini(g, vp, f, A, now, opts);
+    const r = MM.miniRect(vp, A, opts.split), e = a * a * (3 - 2 * a), k = .82 + .18 * e, ox = r.x + 20, oy = r.y - 18;
+    g.save(); g.globalAlpha *= e;
+    g.translate(ox, oy); g.scale(k, k); g.translate(-ox, -oy);
+    const out = drawMini(g, vp, f, A, now, opts);
+    g.restore();
+    return a > .5 ? out : null;
+  };
+  function drawMini(g, vp, f, A, now, opts) {
     const r = MM.miniRect(vp, A, opts.split);
     const pad = 5;
     // frame
@@ -282,7 +293,7 @@
     g.fillStyle = '#2a1a0e'; g.textAlign = 'center'; g.fillText(kt, r.x + r.w - kw / 2 - 18, r.y + r.h + 13);
     emoji(g, '🗺️', r.x + r.w - 7, r.y + r.h + 12, 13);
     return { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 + 24 };
-  };
+  }
 
   // ------------------------------------------------------------------ world layout for the big map
   let world = null;

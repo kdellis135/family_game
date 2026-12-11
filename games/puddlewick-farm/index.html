@@ -71,10 +71,11 @@
           <li>😴 When everyone goes to bed (TALK at the house), the day ends. At 2am everybody is carried home. Nothing bad ever happens!</li>
           <li>🤝 Teamwork: harvesting or mining near each other gives bonuses, and shipping together gives a family bonus.</li>
           <li>⌨️ Keys: <b>WASD</b> + E use / Q talk / R next item · <b>Arrows</b> + / use / . talk / , next · <b>IJKL</b> + U / O / P · <b>Numpad</b> 8456 + 0 / 7 / 9 · Gamepads: stick, A use, B talk, X/Y/bumpers items, triggers map · <span class="uk-kbd">Esc</span> pause & save.</li>
+          <li>🧭 Screen panels fold away so they never hide the farm: <span class="uk-kbd">T</span> task list · <span class="uk-kbd">N</span> minimap · <span class="uk-kbd">G</span> tips (they work for everyone at the computer), or click a panel's header.</li>
           <li>🗺️ Map keys: <b>F</b> (WASD) · <b>'</b> (Arrows) · <b>H</b> (IJKL) · <b>Num +</b> (Numpad) · <b>M</b> when you play alone. Dark parts of the map are still unexplored!</li>
           <li>👀 Look at the box next to the square you face: it says what is there and which key does what. The card above your hotbar shows what you are holding.</li>
           <li>🖱️ Alone at a computer? Click to use, right-click to talk, mouse wheel or 1-0 to pick items, <span class="uk-kbd">Tab</span> for the backpack.</li>
-          <li>🖥️ The 3D farm needs a web server (see the README). Slow computer? Set <b>Graphics</b> to Medium or Low.</li>
+          <li>🖥️ The 3D farm needs a web server (see the README). Slow computer? Set <b>Graphics</b> to Medium (also in the pause menu).</li>
         </ul>
       </details>
     </main>
@@ -86,7 +87,6 @@
     <canvas id="cv"></canvas>
     <div id="vps"></div>
     <div id="hudTop" class="hud-top"></div>
-    <div id="tracker" class="tracker"></div>
     <div id="netChip" class="net-chip" hidden></div>
     <button id="pauseBtn" class="uk-btn ghost icon pause-btn" title="Pause & save (Esc)">⏸</button>
   </section>
@@ -107,6 +107,7 @@
         <button class="uk-btn ghost" id="quitBtn">🏠 Save & quit</button>
       </div>
       <div class="pause-opt"><span class="opt-lbl">Graphics</span><div id="pauseQuality"></div><small id="qualityNote" class="hint"></small></div>
+      <p class="pause-keys">Fold screen panels away: <span class="uk-kbd">T</span> tasks · <span class="uk-kbd">N</span> minimap · <span class="uk-kbd">G</span> tips, or click their headers.</p>
       <p id="pauseMsg" class="sum-saved"></p>
     </div>
   </div>
@@ -115,6 +116,8 @@
     <div class="uk-panel solid wait-card"><div class="spinner"></div><h2 id="waitTitle" class="uk-title">Walking to the farm…</h2><p id="waitText" class="uk-muted">Waiting for the host to send the farm.</p>
       <a class="uk-btn ghost" href="./">← Back</a></div>
   </div>
+
+  <div id="gfxBusy" class="gfx-busy" role="status" aria-live="polite" hidden><span class="gb-spin"></span><span><b>Applying graphics…</b><small>The farm keeps going, just a moment</small></span></div>
 
   <script src="../../shared/vendor/gsap/gsap.min.js"></script>
   <script src="../../shared/ui-kit.js"></script>

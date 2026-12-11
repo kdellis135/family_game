@@ -138,7 +138,8 @@ The easy content file is [`games/puddlewick-farm/data-config.js`](games/puddlewi
 - **Villagers**, their gifts and what they say (`data-villagers.js`)
 - **Quests, lantern bundles and festivals** (`data-events.js`)
 - The 3D world is drawn by `world3d.js` and the `w3-*.js` files with Three.js. The models are Kenney packs (CC0) in `assets/`; see `assets/CREDITS.txt`. The 2D labels, minimap and menus sit on top (`render.js`, `minimap.js`, `ui.js`).
-- **Graphics**: Auto / High / Medium / Low on the setup screen and in the pause menu. Auto lowers the quality by itself if the game runs slowly. If the computer has no WebGL, the game falls back to the flat 2D farm.
+- **Graphics**: High or Medium on the setup screen and in the pause menu. Medium draws fewer pixels, hides the extra grass and bushes, and turns shadows off with 3–4 players, for laptops with built-in graphics. Switching is quick (nothing is rebuilt; an "Applying graphics…" pill shows meanwhile) and the game never changes it by itself. If the computer has no WebGL, the game falls back to the flat 2D farm.
+- **Screen panels fold away**: click a panel's header or press **T** (task list), **N** (minimap) or **G** (tips). The task list starts folded and pops out a small note when a task is done or a new one arrives. Each player's choices are remembered on this computer.
 - The game needs a web server (see above) because the 3D models are loaded from files.
 - Add `?debug` to the address for test keys: F6 = +1 hour, F7 = grow crops, F8 = next day, F9 = +5000 coins.
 

@@ -7,7 +7,7 @@
  *   PF.W3.project(vp, x, y, h)              tile coords (+ height in tiles) -> screen pixels, for the 2D labels
  *   PF.W3.pick(vp, sx, sy)                  screen pixels -> tile under the mouse
  *   PF.W3.fx(ev)                            particles (from engine events)
- *   PF.W3.quality() / setQuality('auto'|'high'|'medium'|'low')
+ *   PF.W3.quality() / setQuality('high'|'medium') -> Promise (resolves when the new look is on screen)
  * If WebGL is missing, PF.W3.failed is set and render.js keeps drawing the classic 2D farm.
  */
 import { THREE, PF, E, U, C, clamp, lerp, smooth01, GEO, prepGeo, initPrims, MODEL_URL, swayMaterial, glowTex, spriteMat, iconTex, emojiTex } from './w3-common.js';
@@ -19,35 +19,63 @@ import { makeIcons } from './w3-icons.js';
 const W3 = PF.W3 = Object.assign(PF.W3 || {}, { ready: false, failed: false });
 
 // ------------------------------------------------------------------ quality
+// Only two levels, and switching never rebuilds anything:
+//   pixels / maxPR  -> render resolution (renderer.setPixelRatio, instant)
+//   shadows         -> shadow map size (kept the same for both: re-making shadow maps was a big part of the old hitch)
+//   shadowViews     -> with more split-screen views than this, shadows are off. Both shader versions
+//                      (with and without shadows) are compiled in the background before they are needed.
+//   detail          -> the extra grass / bush layer is built once and only shown or hidden
 const QUALITY = {
-  high:   { pixels: 2.4e6, maxPR: 2,    shadows: 2048, shadowViews: 4, detail: 1 },
-  medium: { pixels: 1.4e6, maxPR: 1.25, shadows: 1024, shadowViews: 2, detail: .65 },
-  low:    { pixels: .8e6,  maxPR: 1,    shadows: 0,    shadowViews: 0, detail: .3 },
+  high:   { pixels: 2.4e6, maxPR: 2, shadows: 2048, shadowViews: 4, detail: true },
+  medium: { pixels: 1.1e6, maxPR: 1, shadows: 2048, shadowViews: 2, detail: false },
 };
-const LEVELS = ['low', 'medium', 'high'];
 const QKEY = 'puddlewickFarm.quality.v1';
-let qPref = localStorage.getItem(QKEY) || 'auto';
-let qLevel = qPref === 'auto' ? 'high' : qPref;
-const perf = { frames: 0, time: 0, fps: 60, lowFor: 0, calls: 0, tris: 0, drops: 0, last: 0 };
+// old saved choices: Auto / High -> High, Low / Medium -> Medium
+const migrate = v => (v === 'low' || v === 'medium' ? 'medium' : 'high');
+let qLevel = migrate(localStorage.getItem(QKEY));
+try { localStorage.setItem(QKEY, qLevel); } catch (e) { /* ignore */ }
+const perf = { frames: 0, time: 0, fps: 60, calls: 0, tris: 0, last: 0 };
 const Q = () => QUALITY[qLevel];
-W3.quality = () => ({ pref: qPref, level: qLevel, fps: Math.round(perf.fps), calls: perf.calls, tris: perf.tris, drops: perf.drops });
-W3.setQuality = pref => { qPref = pref; try { localStorage.setItem(QKEY, pref); } catch (e) { /* ignore */ } qLevel = pref === 'auto' ? 'high' : pref; applyQuality(); };
+W3.quality = () => ({ pref: qLevel, level: qLevel, fps: Math.round(perf.fps), calls: perf.calls, tris: perf.tris });
+W3.lastSwitch = null;   // { ms, frames } of the last switch (for testing)
+let switching = null;
+W3.setQuality = function (pref) {
+  const lvl = migrate(pref);
+  try { localStorage.setItem(QKEY, lvl); } catch (e) { /* ignore */ }
+  if (lvl === qLevel && !switching) return Promise.resolve(false);
+  qLevel = lvl;
+  if (!renderer) return Promise.resolve(false);
+  const t0 = performance.now();
+  // spread over frames: resolution now, detail layer next frame, shadows when their shaders are ready
+  const run = (async () => {
+    resize();
+    await nextFrame();
+    setDetail(Q().detail);
+    await nextFrame();
+    await shadowsReady();
+    await nextFrame();
+    W3.lastSwitch = { ms: Math.round(performance.now() - t0) };
+    return true;
+  })();
+  const p = run.finally(() => { if (switching === p) switching = null; });
+  switching = p;
+  return p;
+};
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
 
 let renderer = null, canvas = null, W = 1, H = 1, shadowsOn = null;
 const staticMat = swayMaterial();
 const glassMat = new THREE.MeshLambertMaterial({ color: C('#cfefff'), transparent: true, opacity: .28, depthWrite: false, side: THREE.DoubleSide });
 
-function applyQuality() {
-  if (!renderer) return;
-  resize();
-  areas.forEach(AS => { AS.gkey = null; });     // detail changed: rebuild the scenery
-}
+function setDetail(on) { areas.forEach(AS => AS.chunks.forEach(ch => { if (ch.dmesh) ch.dmesh.visible = on; })); }
 function resize() {
   if (!renderer) return;
   W = Math.max(1, innerWidth); H = Math.max(1, innerHeight);
   const q = Q(), dpr = window.devicePixelRatio || 1;
   const pr = Math.max(.5, Math.min(q.maxPR, dpr, Math.sqrt(q.pixels / (W * H))));
-  renderer.setPixelRatio(pr); renderer.setSize(W, H, false);
+  if (renderer.getPixelRatio() !== pr) renderer.setPixelRatio(pr);
+  const sz = renderer.getSize(new THREE.Vector2());
+  if (sz.x !== W || sz.y !== H || renderer.domElement.width !== Math.floor(W * pr)) renderer.setSize(W, H, false);
 }
 function trackPerf(now) {
   const dt = perf.last ? (now - perf.last) / 1000 : 0; perf.last = now;
@@ -55,18 +83,92 @@ function trackPerf(now) {
   perf.frames++; perf.time += dt;
   if (perf.time < 2.5) return;
   perf.fps = perf.frames / perf.time; perf.frames = 0; perf.time = 0;
-  if (qPref !== 'auto' || document.hidden) return;
-  if (perf.fps < 38) perf.lowFor++; else perf.lowFor = 0;
-  const i = LEVELS.indexOf(qLevel);
-  if (perf.lowFor >= 2 && i > 0) { qLevel = LEVELS[i - 1]; perf.lowFor = 0; perf.drops++; applyQuality(); }
 }
+
+// ------------------------------------------------------------------ shaders with and without shadows
+// Turning shadows on or off changes every lit shader. Instead of compiling them on the spot (a long freeze),
+// the other version is compiled in the background (parallel shader compile where the browser has it), drawn
+// once off-screen, and only then switched to. Each material keeps both versions, so later flips are instant.
+// This only matters with 3-4 views, the one case where High (shadows) and Medium (no shadows) differ.
+const viewed = AS => AS.cam && frameNo - AS.frame < 3;           // areas on screen right now
+let warming = null;
+function warmVariant(want) {
+  const todo = [...areas.values()].filter(AS => viewed(AS) && !AS.warm[want]);
+  if (!todo.length) return Promise.resolve();
+  if (warming && warming.want === want) return warming.p;
+  const progs = new Set(), was = renderer.shadowMap.enabled;
+  renderer.shadowMap.enabled = want;
+  try {
+    todo.forEach(AS => {
+      const mats = renderer.compile(AS.scene, AS.cam);
+      mats.forEach(m => { const pr = renderer.properties.get(m).currentProgram; if (pr) progs.add(pr); m.needsUpdate = true; });
+    });
+  } catch (e) { console.warn('shader warm-up', e); }
+  renderer.shadowMap.enabled = was;
+  const t0 = performance.now();
+  const p = new Promise(res => {
+    const check = () => {
+      let ok = true;
+      for (const pr of progs) { if (!pr.isReady()) { ok = false; break; } }
+      if (ok || performance.now() - t0 > 4000) warmDraws.push({ want, todo, done: () => { if (warming && warming.p === p) warming = null; res(); } });
+      else setTimeout(check, 16);
+    };
+    setTimeout(check, 0);
+  });
+  warming = { want, p };
+  return p;
+}
+// Compiled is not quite enough: many drivers finish a shader the first time it draws.
+// So once the shaders are ready, each scene is drawn once with them, small, just before the frame is cleared.
+const warmDraws = [];
+function doWarmDraws() {
+  while (warmDraws.length) {
+    const w = warmDraws.shift(), was = renderer.shadowMap.enabled;
+    try {
+      renderer.shadowMap.enabled = w.want;
+      renderer.setViewport(0, 0, 256, 160); renderer.setScissor(0, 0, 256, 160);     // cleared again right after
+      w.todo.forEach(AS => { if (AS.cam) renderer.render(AS.scene, AS.cam); AS.warm[w.want] = true; });
+    } catch (e) { console.warn('shader warm-up draw', e); }
+    renderer.shadowMap.enabled = was;
+    w.todo.forEach(AS => AS.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); }));
+    w.done();
+  }
+}
+let shadowWant = null, shadowWait = null;
+function wantShadows() { const q = Q(); return q.shadows > 0 && nViews <= q.shadowViews; }
+function shadowsReady() {
+  const want = wantShadows();
+  if (want === shadowsOn) return Promise.resolve();
+  return shadowWait || Promise.resolve();
+}
+function updateShadows() {
+  const want = wantShadows();
+  if (want === shadowsOn) { shadowWant = null; return; }
+  if (shadowsOn === null) { flipShadows(want); return; }       // the very first frame
+  if (shadowWant === want) return;                             // already warming up
+  shadowWant = want;
+  shadowWait = warmVariant(want).then(() => { if (shadowWant === want) { flipShadows(want); shadowWant = null; } shadowWait = null; });
+}
+function flipShadows(want) {
+  shadowsOn = want; renderer.shadowMap.enabled = want;
+  areas.forEach(AS => { AS.warm[want] = true; AS.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); }); });
+}
+// with 3-4 views, once the world has been on screen a little while, quietly prepare the other version too
+let idleWarmT = 0;
+function idleWarm(now) {
+  if (!idleWarmT) idleWarmT = now + 2500;
+  if (now < idleWarmT || shadowsOn === null || warming || shadowWant !== null) return;
+  idleWarmT = now + 3000;
+  if (nViews > Math.min(QUALITY.high.shadowViews, QUALITY.medium.shadowViews)) warmVariant(!shadowsOn);
+}
+W3.warmState = () => [...areas.values()].map(AS => AS.id + ':' + (AS.warm.true ? 'S' : '-') + (AS.warm.false ? 'N' : '-'));
 
 // ------------------------------------------------------------------ boot
 W3.init = function (cv) {
   if (renderer) return true;
   canvas = cv;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: qPref !== 'low', powerPreference: 'high-performance', stencil: false });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
     if (!renderer.getContext()) throw new Error('no context');
   } catch (e) { console.warn('Puddlewick Farm: no WebGL, using the 2D farm', e); W3.failed = true; renderer = null; return false; }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -75,6 +177,8 @@ W3.init = function (cv) {
   renderer.info.autoReset = false;
   renderer.setScissorTest(true);
   canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+  // KHR_parallel_shader_compile lets shaders compile without freezing the page
+  renderer.getContext().getExtension('KHR_parallel_shader_compile');
   resize(); window.addEventListener('resize', resize);
   return true;
 };
@@ -104,7 +208,7 @@ function makeAS(A) {
   scene.add(sun, sun.target);
   const pls = [];
   for (let i = 0; i < 5; i++) { const l = new THREE.PointLight(0xffcf80, 0, 6, 1.25); scene.add(l); pls.push(l); }
-  const AS = { A, id: A.id, scene, hemi, sun, pls, chunks: new Map(), blds: new Map(), T: null, gkey: null, ver: -1, frame: -1,
+  const AS = { A, id: A.id, scene, hemi, sun, pls, warm: {}, chunks: new Map(), blds: new Map(), T: null, gkey: null, ver: -1, frame: -1,
     glows: [], sprites: [], lightSrc: [], water: null, spray: [], bubbles: [] };
   AS.actors = new Layer(scene); AS.bob = new Bobbers(scene); AS.fx = new Particles(scene); AS.weather = new Weather(scene); AS.hl = new Highlight(scene);
   AS.glowGroup = new THREE.Group(); scene.add(AS.glowGroup);
@@ -120,7 +224,7 @@ function getAS(A) {
   if (!AS) { AS = makeAS(A); areas.set(A.id, AS); }
   return AS;
 }
-function globalKey(A) { const S = E.S; return [S.season, S.unlocked.island ? 1 : 0, qLevel, S.built.greenhouse ? 1 : 0].join('|'); }
+function globalKey(A) { const S = E.S; return [S.season, S.unlocked.island ? 1 : 0, S.built.greenhouse ? 1 : 0].join('|'); }
 
 // glows: additive sprites for lamps, lanterns, windows, gems
 function addGlow(AS, gw, owner) {
@@ -172,10 +276,11 @@ function syncArea(AS) {
       const id = cx + ',' + cy, key = chunkKey(A, AS.T, cx, cy);
       let ch = AS.chunks.get(id);
       if (ch && ch.key === key && !all) { AS.bubbles.push(...ch.ex.bubbles); continue; }
-      if (ch) { if (ch.mesh) { AS.scene.remove(ch.mesh); ch.mesh.geometry.dispose(); } dropOwned(AS, id); }
-      const { g, ex } = buildChunk(A, AS.T, cx, cy, Q().detail);
-      ch = { key, ex, mesh: null };
+      if (ch) { [ch.mesh, ch.dmesh].forEach(m => { if (m) { AS.scene.remove(m); m.geometry.dispose(); } }); dropOwned(AS, id); }
+      const { g, gd, ex } = buildChunk(A, AS.T, cx, cy);
+      ch = { key, ex, mesh: null, dmesh: null };
       if (g) { ch.mesh = new THREE.Mesh(g, staticMat); ch.mesh.castShadow = ch.mesh.receiveShadow = true; AS.scene.add(ch.mesh); }
+      if (gd) { ch.dmesh = new THREE.Mesh(gd, staticMat); ch.dmesh.castShadow = ch.dmesh.receiveShadow = true; ch.dmesh.visible = Q().detail; AS.scene.add(ch.dmesh); }
       addEx(AS, ex, id); AS.bubbles.push(...ex.bubbles);
       AS.chunks.set(id, ch);
     }
@@ -314,8 +419,9 @@ W3.beginFrame = function (now, views) {
   U.time.value = now / 1000;
   U.wind.value = E.S && E.S.weather === 'rain' ? 1.8 : 1;
   computeSky();
-  const q = Q(), want = q.shadows > 0 && views <= q.shadowViews;
-  if (want !== shadowsOn) { shadowsOn = want; renderer.shadowMap.enabled = want; areas.forEach(AS => AS.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); })); }
+  if (warmDraws.length) doWarmDraws();
+  updateShadows();
+  idleWarm(now);
   renderer.info.reset();
   renderer.setScissor(0, 0, W, H); renderer.setViewport(0, 0, W, H);
   renderer.setClearColor(0xf1e6cf, 1); renderer.clear();   // the thin gaps between split-screen views: warm cream
@@ -326,6 +432,7 @@ W3.view = function (vp, f, A, now, dt) {
   const AS = getAS(A);
   const p = PF.R.posOf(f);
   const D = camFor(vp, A, p.x, p.y, dt);
+  AS.cam = vp.cam3;
   tickArea(AS, t, dt);
   const center = _v3.set(vp.cam.x, 0, vp.cam.y - 1);
   lightArea(AS, center, vp.w / vp.k * .62 + 3);
@@ -359,6 +466,6 @@ W3.fx = function (ev) {
   const AS = areas.get(ev.area); if (!AS) return;
   AS.fx.fx(ev);
 };
-W3.stats = () => ({ ...W3.quality(), areas: areas.size, programs: renderer ? renderer.info.programs.length : 0, geometries: renderer ? renderer.info.memory.geometries : 0 });
+W3.stats = () => ({ ...W3.quality(), shadows: shadowsOn, warm: W3.warmState().join(' '), areas: areas.size, programs: renderer ? renderer.info.programs.length : 0, geometries: renderer ? renderer.info.memory.geometries : 0 });
 W3.resize = resize;
 W3.groundY = (A, x, y) => groundY(A, x, y);

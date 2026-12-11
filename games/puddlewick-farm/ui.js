@@ -25,9 +25,16 @@
       const el = document.createElement('div');
       el.className = 'vp';
       el.innerHTML = `
-        <div class="vp-top"><span class="vp-chip"></span><span class="vp-area"></span></div>
+        <div class="vp-top"><span class="vp-chip"></span><span class="vp-area"></span>
+          <button type="button" class="hud-chip mm-chip" data-hud="map"></button>
+        </div>
+        <div class="vp-tasks">
+          <button type="button" class="tk-head" data-hud="tasks"><span class="tk-ic">📝</span><b>Tasks</b><span class="tk-n"></span><kbd>T</kbd><i class="chev"></i></button>
+          <div class="tk-body"><div class="tk-in"></div></div>
+          <div class="tk-peek" aria-live="polite"></div>
+        </div>
         <div class="vp-banner"></div>
-        <div class="vp-coach" hidden></div>
+        <div class="vp-lane"><button type="button" class="hud-chip tip-chip" data-hud="tip" title="Show the tip (G)" hidden><span class="hc-ic">💡</span>Tip<kbd>G</kbd><i class="chev"></i></button><div class="vp-coach fold"><div class="coach-txt"></div><button type="button" class="coach-x" data-hud="tip" title="Fold the tip away (G)"><kbd>G</kbd><i class="chev up"></i></button></div></div>
         <div class="vp-bottom">
           <div class="vp-tip" aria-live="polite"></div>
           <div class="hb-strip">
@@ -40,7 +47,16 @@
       box.appendChild(el);
       lp.el = el;
       lp.ui = { chip: el.querySelector('.vp-chip'), area: el.querySelector('.vp-area'), banner: el.querySelector('.vp-banner'), tip: el.querySelector('.vp-tip'), coach: el.querySelector('.vp-coach'), bottom: el.querySelector('.vp-bottom'),
-        energy: el.querySelector('.energy-fill'), hot: el.querySelector('.hotbar'), next: el.querySelector('.hb-next'), menu: el.querySelector('.vp-menu'), cache: {} };
+        energy: el.querySelector('.energy-fill'), hot: el.querySelector('.hotbar'), next: el.querySelector('.hb-next'), menu: el.querySelector('.vp-menu'), cache: {},
+        top: el.querySelector('.vp-top'), mm: el.querySelector('.mm-chip'), tipChip: el.querySelector('.tip-chip'), coachTxt: el.querySelector('.coach-txt'), lane: el.querySelector('.vp-lane'),
+        tasks: el.querySelector('.vp-tasks'), tkN: el.querySelector('.tk-n'), tkIn: el.querySelector('.tk-in'), peek: el.querySelector('.tk-peek') };
+      lp.tipOpen = true; lp.tipT = 0; lp.tipUses = 0;
+      // the fold / unfold buttons of the HUD panels
+      el.addEventListener('click', e => {
+        const b = e.target.closest('[data-hud]'); if (!b) return;
+        e.preventDefault(); b.blur();
+        UI.hudToggle(lp, b.dataset.hud); FX.play('click');
+      });
       lp.ui.hot.addEventListener('mousedown', e => {
         const s = e.target.closest('[data-slot]'); if (!s) return;
         e.preventDefault(); e.stopPropagation();
@@ -65,7 +81,14 @@
     box.appendChild(info);
   };
   UI.placeViewports = function (locals, rects, infoRect) {
-    locals.forEach((lp, i) => { const r = rects[i], s = lp.el.style; s.left = r.x + 'px'; s.top = r.y + 'px'; s.width = r.w + 'px'; s.height = r.h + 'px'; lp.el.classList.toggle('small', r.w < 700 || r.h < 450); });
+    locals.forEach((lp, i) => {
+      const r = rects[i], s = lp.el.style; s.left = r.x + 'px'; s.top = r.y + 'px'; s.width = r.w + 'px'; s.height = r.h + 'px'; lp.el.classList.toggle('small', r.w < 700 || r.h < 450);
+      // split screen: the shared clock bar sits across the top views, so their corner panels start below it
+      lp.topPad = locals.length > 1 && r.y === 0 ? 52 : 8;
+      s.setProperty('--top', lp.topPad + 'px');
+      lp.el.classList.toggle('no-tasks', !!infoRect);      // 3 players: the free quarter shows the full task list
+      lp.ui.cache.hud = null;
+    });
     const info = $('infoCell');
     if (infoRect) { info.hidden = false; Object.assign(info.style, { left: infoRect.x + 'px', top: infoRect.y + 'px', width: infoRect.w + 'px', height: infoRect.h + 'px' }); }
     else info.hidden = true;
@@ -102,8 +125,8 @@
     // first-time help (a slim pill near the top, so the bottom of the view stays clear)
     const left = PF.coachLeft ? PF.coachLeft() : 0;
     const coach = left > 0 && !lp.menu ? coachHTML(lp, f) : '';
-    setHTML(lp, 'coach', lp.ui.coach, coach);
-    lp.ui.coach.hidden = !coach;
+    setHTML(lp, 'coach', lp.ui.coachTxt, coach);
+    updatePanels(lp, A, !!coach);
     // how much room the bottom HUD takes (so labels on the map never hide under it)
     const now = performance.now();
     if (!lp.bpT || now - lp.bpT > 500) { lp.bpT = now; const r = lp.ui.bottom.getBoundingClientRect(); if (r.height) lp.bottomPad = r.height + 16; const hr = lp.ui.hot.getBoundingClientRect(); if (hr.height) lp.hotbarPad = r.bottom - hr.top + 30; }
@@ -150,13 +173,163 @@
   }
   function coachHTML(lp, f) {
     const T = lp.tile, u = lp.use, K = k => esc(L0(lp, k));
-    let main;
+    let main = null;
     if (u && u.ok && u.verb) main = `👉 Press <kbd>${K('use')}</kbd>${lp.mouse ? ' (or click)' : ''} to <b>${esc(u.verb.charAt(0).toLowerCase() + u.verb.slice(1))}</b>!`;
     else if (T && T.talk) main = `👉 Press <kbd>${K('talk')}</kbd>${lp.mouse ? ' (or right-click)' : ''}: <b>${esc(T.talk)}</b>`;
     else if (T && T.switchTo) main = `👉 Press <kbd>${lp.mouse ? '1' : K('cycle')}</kbd> to pick your 🧰 toolbelt`;
-    else main = '👋 Walk up to grass 🌱, a tree 🌳 or a rock 🪨 and read the box that pops up!';
-    return lp.el.classList.contains('small') ? main : `${main}<small>Your 🧰 toolbelt (slot 1) picks the right tool by itself · <kbd>${lp.mouse ? 'M' : K('map')}</kbd> map</small>`;
+    const short = lp.el.classList.contains('small') || lp.coachTight;
+    if (!main) main = short ? '👋 Walk up to grass 🌱, a tree 🌳 or a rock 🪨!' : '👋 Walk up to grass 🌱, a tree 🌳 or a rock 🪨 and read the box that pops up!';
+    return short ? main : `${main}<small>Your 🧰 toolbelt (slot 1) picks the right tool by itself · <kbd>${lp.mouse ? 'M' : K('map')}</kbd> map</small>`;
   }
+  // ================================================================== COLLAPSIBLE HUD PANELS
+  // Each big HUD panel folds into a small chip: click its header, or press its key (for everyone at this computer).
+  //   T  tasks    top-right. Folded by default; a small note pops out of it when a task is done or a new one arrives.
+  //   N  minimap  top-left. Open in big views, folded in small split-screen views (3-4 players).
+  //   G  tip      the "press E to ..." helper card. It folds itself away after a while or once you have done it.
+  // Each player's choices are saved (by name, separately for big and small views) on this computer.
+  const HUD_STORE = 'puddlewickFarm.hud.v1';
+  UI.HUD_KEYS = { KeyT: 'tasks', KeyN: 'map', KeyG: 'tip' };
+  const HUD_DEFAULT = { b: { tasks: 0, map: 1 }, s: { tasks: 0, map: 0 } };
+  let hudStore = {};
+  try { hudStore = JSON.parse(localStorage.getItem(HUD_STORE) || '{}') || {}; } catch (e) { hudStore = {}; }
+  const hudSize = lp => (lp.el.classList.contains('small') ? 's' : 'b');
+  const hudWho = lp => { const f = E.farmerById(lp.fid); return (f && f.name) || String(lp.pid || 'p'); };
+  function hudOpen(lp, panel) {
+    if (panel === 'tip') return lp.tipOpen;
+    const sz = hudSize(lp), st = hudStore[hudWho(lp)], v = st && st[sz] ? st[sz][panel] : undefined;
+    return v == null ? !!HUD_DEFAULT[sz][panel] : !!v;
+  }
+  function hudSet(lp, panel, on) {
+    if (panel === 'tip') { lp.tipOpen = on; lp.tipT = 0; lp.tipUses = lp.didUse || 0; }
+    else {
+      const who = hudWho(lp), sz = hudSize(lp);
+      const st = hudStore[who] || (hudStore[who] = {}); (st[sz] || (st[sz] = {}))[panel] = on ? 1 : 0;
+      try { localStorage.setItem(HUD_STORE, JSON.stringify(hudStore)); } catch (e) { /* ignore */ }
+      if (panel === 'tasks' && on) hidePeek(lp);
+    }
+    lp.ui.cache.hud = null;
+    const f = E.farmerById(lp.fid); if (f) updatePanels(lp, E.area(f.area), !!lp.ui.cache.coach);
+  }
+  UI.hudOpen = hudOpen;
+  UI.hudToggle = (lp, panel) => hudSet(lp, panel, !hudOpen(lp, panel));
+  // a key press: if the panel is open in any view, fold it everywhere; otherwise open it everywhere
+  UI.hudKey = function (locals, panel) {
+    const shown = locals.filter(lp => panel !== 'tip' || lp.ui.cache.coach);
+    if (!shown.length) return false;
+    const anyOpen = shown.some(lp => hudOpen(lp, panel));
+    shown.forEach(lp => hudSet(lp, panel, !anyOpen));
+    return true;
+  };
+  const TIP_FOLD_S = 25, TIP_FOLD_USES = 2;
+  function updatePanels(lp, A, hasCoach) {
+    const now = performance.now(), dt = lp.hudLast ? Math.min(.1, (now - lp.hudLast) / 1000) : 0; lp.hudLast = now;
+    // the tip folds itself away after a while, or once the player has used their tools a couple of times
+    if (hasCoach && lp.tipOpen) { lp.tipT += dt; if (lp.tipT > TIP_FOLD_S || (lp.didUse || 0) - lp.tipUses >= TIP_FOLD_USES) hudSet(lp, 'tip', false); }
+    const mapOn = hudOpen(lp, 'map'), tasksOn = hudOpen(lp, 'tasks'), tipOn = hasCoach && lp.tipOpen;
+    // the minimap grows out of / folds into its chip (drawn on the canvas; vp.mmA animates it)
+    const vp = lp.vp, tgt = mapOn ? 1 : 0;
+    vp.mmA = vp.mmA == null ? tgt : vp.mmA + (tgt - vp.mmA) * Math.min(1, dt * 12);
+    if (Math.abs(vp.mmA - tgt) < .01) vp.mmA = tgt;
+    vp.noMini = vp.mmA < .02;
+    const key = [mapOn, tasksOn, tipOn, hasCoach, A ? A.id : ''].join('|');
+    if (lp.ui.cache.hud !== key) {
+      lp.ui.cache.hud = key;
+      const nm = A ? `${A.def.icon || ''} ${esc(A.def.name)}` : 'Map';
+      const small = hudSize(lp) === 's';
+      lp.ui.mm.innerHTML = mapOn || small ? `<span class="hc-ic">🗺️</span>${small ? '' : 'Map'}<kbd>N</kbd><i class="chev${mapOn ? ' up' : ''}"></i>` : `<span class="hc-lbl">${nm}</span><kbd>N</kbd><i class="chev"></i>`;
+      lp.ui.mm.title = mapOn ? 'Fold the minimap away (N)' : 'Show the minimap (N)';
+      lp.ui.mm.classList.toggle('open', mapOn);
+      lp.ui.tasks.classList.toggle('open', tasksOn);
+      lp.ui.tasks.querySelector('.tk-head').title = tasksOn ? 'Fold the task list (T)' : 'Show the task list (T)';
+      lp.ui.coach.classList.toggle('fold', !tipOn);
+      lp.ui.tipChip.hidden = !hasCoach || tipOn;
+    }
+    // keep the panels out of each other's way: the minimap hangs under the chip row, the tip sits in the free
+    // lane between the left column and the task list
+    if (!lp.laneT || now - lp.laneT > 250) {
+      lp.laneT = now;
+      const v = lp.el.getBoundingClientRect(), tr = lp.ui.top.getBoundingClientRect();
+      vp.mmTop = Math.round(tr.bottom - v.top + 6);
+      const mm = vp.mmRect && vp.mmA > .5 ? vp.mmRect : null, mmRight = mm ? mm.x + mm.w - v.left + 10 : 0;
+      const noTk = lp.el.classList.contains('no-tasks');
+      const tk = noTk ? null : lp.ui.tasks.getBoundingClientRect(), th = noTk ? null : lp.ui.tasks.firstElementChild.getBoundingClientRect();
+      const tkOpen = lp.ui.tasks.classList.contains('open'), box = tkOpen ? tk : th;
+      const tkLeft = box && box.width ? v.right - box.left + 10 : 10;
+      const L = lp.ui.lane.style;
+      // 1st choice: the top row, between the two corners (centred in the view when there is room)
+      const leftEdge = Math.max(tr.right - v.left + 10, mmRight), rightEdge = th && th.width ? v.right - th.left + 10 : 10;
+      const pad = Math.max(leftEdge, tkLeft);
+      let tight = false;
+      if (v.width - pad * 2 >= 420) { L.left = pad + 'px'; L.right = pad + 'px'; L.top = (locals1() ? 62 : (lp.topPad || 8)) + 'px'; }
+      else if (v.width - leftEdge - Math.max(rightEdge, tkLeft) >= (tipOn ? 380 : 140)) {   // (the folded 💡 chip is small)
+        L.left = leftEdge + 'px'; L.right = Math.max(rightEdge, tkLeft) + 'px'; L.top = (locals1() ? 62 : (lp.topPad || 8)) + 'px'; }
+      // narrow view: its own row just under the corner chips, beside the minimap / task list if they are open
+      // (never on top of the player in the middle; a tight spot just drops the tip's small second line)
+      else {
+        const left = Math.max(8, mmRight), right = tkOpen ? tkLeft : 8;
+        L.left = left + 'px'; L.right = right + 'px'; L.top = Math.round(Math.max(tr.bottom, th ? th.bottom : 0) - v.top + 8) + 'px';
+        tight = v.width - left - right < 400;
+      }
+      lp.ui.coach.classList.toggle('tight', tight); lp.coachTight = tight;
+      // tile labels on the map stay below the tip card
+      const cr = tipOn ? lp.ui.coach.getBoundingClientRect() : hasCoach ? lp.ui.tipChip.getBoundingClientRect() : null;
+      lp.labelTop = cr && cr.height ? Math.round(cr.bottom - v.top + 8) : 0;
+    }
+  }
+  const locals1 = () => document.body.classList.contains('split') === false;
+
+  // ---- the task list: one list for the farm, shown in every player's own view
+  let taskSig = null;
+  function taskItems() {
+    const st = E.storyNow(), out = [];
+    if (st) out.push({ k: 'story:' + st.q.text, i: st.q.icon, t: st.q.text, cur: st.cur, need: st.need, hint: st.q.hint, main: true });
+    UI.hints().forEach(h => out.push({ k: h[0], i: h[0], t: h[1] }));
+    return out;
+  }
+  function tasksHTML(items, small) {
+    const max = small ? 3 : 4;
+    return items.slice(0, max).map(it => it.main
+      ? `<div class="tq main" data-k="${esc(it.k)}"><span class="tq-i">${it.i}</span><div><b>${esc(it.t)}</b>${it.need > 1 ? `<div class="tq-prog"><div class="bar"><i style="width:${it.cur / it.need * 100}%"></i></div><small>${it.cur} / ${it.need}</small></div>` : ''}${small ? '' : `<small class="hint">${esc(it.hint)}</small>`}</div></div>`
+      : `<div class="tq" data-k="${esc(it.k)}"><span class="tq-i">${it.i}</span><div>${esc(it.t)}</div></div>`).join('')
+      + (items.length > max ? `<div class="tq more">+ ${items.length - max} more</div>` : '');
+  }
+  function hidePeek(lp) { lp.ui.peek.classList.remove('on'); clearTimeout(lp.peekTO); }
+  function peek(locals, html, k) {
+    locals.forEach(lp => {
+      if (lp.el.classList.contains('no-tasks')) return;
+      const head = lp.ui.tasks.querySelector('.tk-head');
+      head.classList.remove('pulse'); void head.offsetWidth; head.classList.add('pulse');
+      if (hudOpen(lp, 'tasks')) {         // open list: just light up the row that changed
+        const row = k && [...lp.ui.tkIn.querySelectorAll('[data-k]')].find(r => r.dataset.k === k);
+        if (row) { row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); }
+        return;
+      }
+      lp.ui.peek.innerHTML = html; lp.ui.peek.classList.add('on');
+      clearTimeout(lp.peekTO); lp.peekTO = setTimeout(() => lp.ui.peek.classList.remove('on'), 4200);
+    });
+  }
+  function updateTasks(locals) {
+    const items = taskItems();
+    const main = items.find(i => i.main);
+    const sig = { main: main ? main.t : null, cur: main ? main.cur : 0, keys: new Set(items.filter(i => !i.main).map(i => i.k)) };
+    locals.forEach(lp => {
+      const small = lp.el.classList.contains('small');
+      setHTML(lp, 'tasks', lp.ui.tkIn, tasksHTML(items, small));
+      const n = String(items.length);
+      if (lp.ui.tkN.textContent !== n) lp.ui.tkN.textContent = n;
+    });
+    if (taskSig) {
+      if (main && taskSig.main && main.t !== taskSig.main) peek(locals, `<span class="tq-i">${main.i}</span><span><small>New task</small>${esc(main.t)}</span>`, main.k);
+      else if (main && main.t === taskSig.main && main.cur > taskSig.cur) peek(locals, `<span class="tq-i">${main.i}</span><span><small>${main.cur >= main.need ? 'Done!' : `${main.cur} / ${main.need}`}</small>${esc(main.t)}</span>`, main.k);
+      else {
+        const fresh = items.find(i => !i.main && !taskSig.keys.has(i.k));
+        if (fresh) peek(locals, `<span class="tq-i">${fresh.i}</span><span><small>New</small>${esc(fresh.t)}</span>`, fresh.k);
+      }
+    }
+    taskSig = sig;
+  }
+  UI.resetTasks = () => { taskSig = null; };
+
   UI.flashName = lp => {
     lp.nameT = TIP_SEL; FX.play('click');
     if (lp.ui) lp.ui.cache.tip = null;
@@ -178,13 +351,12 @@
       ${E.fest || (PF.Sync.fest && !E.isAuth()) ? `<div class="hud-fest">${(E.festivalToday() || {}).icon || '🎉'} ${E.fest ? Math.ceil(E.fest.t) : PF.Sync.fest.t}s · ${E.fest ? E.fest.score : PF.Sync.fest.score} pts</div>` : fest ? `<div class="hud-fest">${fest.icon} ${esc(fest.name)} today!</div>` : ''}
       ${E.paused ? '<div class="hud-fest">⏸ Paused</div>' : ''}`;
     if (UI._hud !== html) { UI._hud = html; $('hudTop').innerHTML = html; }
-    const tracker = trackerHTML(locals.length >= 3);
-    if (UI._tr !== tracker) {
-      UI._tr = tracker;
-      const info = $('infoCell');
-      if (info && !info.hidden) { info.innerHTML = `<div class="info-inner"><h3>🌻 ${esc(S.farmName)}</h3>${tracker}</div>`; $('tracker').innerHTML = ''; }
-      else $('tracker').innerHTML = tracker;
+    const info = $('infoCell');
+    if (info && !info.hidden) {
+      const tracker = trackerHTML(true);
+      if (UI._tr !== tracker) { UI._tr = tracker; info.innerHTML = `<div class="info-inner"><h3>🌻 ${esc(S.farmName)}</h3>${tracker}</div>`; }
     }
+    updateTasks(locals);
   };
   function trackerHTML(full) {
     const S = E.S, out = [];
